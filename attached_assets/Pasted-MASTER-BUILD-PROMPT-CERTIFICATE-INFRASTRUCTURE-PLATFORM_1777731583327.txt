@@ -1,0 +1,243 @@
+MASTER BUILD PROMPT — CERTIFICATE INFRASTRUCTURE PLATFORM
+
+Build a full-stack, production-ready SaaS application called “CertStack” — a scalable certificate generation, verification, and credential distribution platform for institutions, events, and training organizations.
+
+1. PRODUCT OBJECTIVE
+
+Design and implement a system that enables organizations to:
+
+Generate certificates in bulk using templates
+Assign each certificate a globally unique verification ID
+Generate a public verification URL
+Send personalized certificate emails at scale
+Allow recipients to:
+View certificate online
+Download as PDF
+Share certificate
+Add credential to LinkedIn profile
+Provide an admin dashboard for certificate management and analytics
+2. CORE FEATURES
+2.1 Admin Panel (Multi-Tenant SaaS)
+Organization signup/login
+Create/manage certificate templates
+Upload CSV/XLSX with:
+Name
+Email
+Course/Event
+Issue date
+Bulk certificate generation
+Email campaign trigger
+Dashboard analytics:
+Emails sent
+Opens (if possible)
+Certificate views
+Downloads
+2.2 Certificate Engine
+Template-based rendering
+Dynamic fields:
+Name
+Event
+Date
+Certificate ID
+Output:
+PDF (primary)
+PNG (optional)
+
+Unique ID format:
+
+CERT-YYYY-ORGID-RANDOMHASH
+2.3 Verification System (Critical)
+
+Public endpoint:
+
+/verify/:certificateId
+Display:
+Recipient name
+Issuer organization
+Issue date
+Certificate preview
+Must prevent:
+Enumeration attacks
+Fake certificates
+2.4 User Access (Recipient Side)
+Access via secure link
+Actions:
+Download certificate
+Copy verification link
+Share
+Add to LinkedIn
+
+LinkedIn integration link format:
+
+https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME
+2.5 Email System
+Bulk email sending
+
+Personalization tokens:
+
+{{name}}, {{event}}, {{link}}
+Use queue-based system (important for scale)
+2.6 Public Profile (Optional Phase 2)
+
+User profile page:
+
+/u/:username
+Shows all certificates of a user
+3. TECH STACK (STRICT)
+Frontend
+Next.js (App Router)
+Tailwind CSS
+ShadCN UI
+Backend
+Node.js + Express (or Next.js API routes)
+RESTful API (no GraphQL for MVP)
+Database
+PostgreSQL (use Prisma ORM)
+File Storage
+AWS S3 (or compatible object storage)
+PDF Generation
+Puppeteer (HTML → PDF)
+Email
+AWS SES / SendGrid
+Queue System
+BullMQ + Redis
+Auth
+JWT-based authentication
+Role-based access (Admin / Org User)
+4. DATABASE DESIGN (MANDATORY TABLES)
+Organizations
+id
+name
+email
+password_hash
+created_at
+Certificates
+id
+certificate_id (unique)
+org_id
+recipient_name
+recipient_email
+event_name
+issue_date
+file_url
+verification_url
+created_at
+Templates
+id
+org_id
+template_html
+created_at
+EmailLogs
+id
+certificate_id
+email
+status
+sent_at
+5. SECURITY (NON-NEGOTIABLE)
+5.1 Authentication
+Hash passwords using bcrypt
+JWT with expiry + refresh tokens
+5.2 Authorization
+Org-level isolation (multi-tenant)
+No cross-org data access
+5.3 Certificate Protection
+Use unguessable IDs (UUID + hash)
+Rate limit verification endpoint
+Prevent scraping via:
+IP throttling
+CAPTCHA (optional later)
+5.4 File Security
+Store certificates in private S3 bucket
+Serve via signed URLs
+5.5 Input Validation
+Sanitize all CSV uploads
+Prevent injection attacks
+5.6 Email Abuse Protection
+Rate limit email sending
+Domain verification for orgs (phase 2)
+6. SYSTEM FLOW
+Bulk Generation Flow
+Admin uploads CSV
+Backend parses file
+For each row:
+Generate certificate
+Upload to S3
+Create DB record
+Add email job to queue
+Email Worker Flow
+Pull job from queue
+Send email via SES
+Log result
+7. API DESIGN
+Auth
+POST /auth/register
+POST /auth/login
+Certificates
+POST /certificates/upload
+GET /certificates
+GET /certificates/:id
+Verification
+GET /verify/:certificateId
+8. UI REQUIREMENTS
+Admin Dashboard
+Clean SaaS layout
+Sections:
+Templates
+Upload
+Certificates
+Analytics
+Certificate Viewer Page
+Minimal UI
+Focus on:
+Certificate preview
+Download button
+Verify badge
+9. SCALABILITY CONSIDERATIONS
+Use queue for heavy operations
+Stateless backend
+CDN for certificate delivery
+Optimize PDF generation (batching if needed)
+10. MVP SCOPE (STRICT LIMIT)
+
+Build ONLY:
+
+Auth
+Template upload
+CSV upload
+Certificate generation
+Unique verification link
+Email sending
+
+DO NOT build:
+
+Mobile app
+Advanced analytics
+Social features
+11. DEPLOYMENT
+Frontend: Vercel
+Backend: Railway / AWS
+Database: Supabase / RDS
+Redis: Upstash
+12. TESTING
+Unit tests for:
+Certificate generation
+Verification logic
+Integration tests:
+CSV upload → email send
+13. DELIVERABLES
+Fully working web app
+Clean modular codebase
+Environment variables setup
+README with setup instructions
+14. SUCCESS CRITERIA
+Can generate 1000 certificates without crash
+Each certificate has:
+Unique ID
+Working verification page
+Emails delivered successfully
+No cross-tenant data leaks
+FINAL INSTRUCTION
+
+Write clean, modular, production-grade code.
+Prioritize security, scalability, and reliability over speed.
+Avoid overengineering, but do not compromise on core architecture.
