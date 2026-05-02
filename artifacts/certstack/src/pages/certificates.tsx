@@ -1,0 +1,294 @@
+import { useState } from "react";
+import {
+  useListCertificates,
+  useDeleteCertificate,
+  useSendCertificateEmail,
+  useSendBulkEmails,
+  getListCertificatesQueryKey,
+} from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Award,
+  Mail,
+  Trash2,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Upload,
+  SendHorizontal,
+} from "lucide-react";
+import { format } from "date-fns";
+import { useLocation } from "wouter";
+
+function EmailStatusBadge({ status }: { status: string }) {
+  if (status === "sent")
+    return <Badge className="bg-green-100 text-green-700 border-green-200 gap-1"><CheckCircle2 className="h-3 w-3" />Sent</Badge>;
+  if (status === "failed")
+    return <Badge className="bg-red-100 text-red-700 border-red-200 gap-1"><XCircle className="h-3 w-3" />Failed</Badge>;
+  return <Badge className="bg-amber-100 text-amber-700 border-amber-200 gap-1"><Clock className="h-3 w-3" />Pending</Badge>;
+}
+
+export default function Certificates() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+
+  const params = { page, limit: 20, ...(search ? { search } : {}) };
+  const { data, isLoading } = useListCertificates(params, {
+    query: { queryKey: getListCertificatesQueryKey(params) },
+  });
+
+  const deleteMutation = useDeleteCertificate({
+    mutation: {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+        toast({ title: "Certificate deleted" });
+      },
+      onError: () => toast({ title: "Failed to delete", variant: "destructive" }),
+    },
+  });
+
+  const sendEmailMutation = useSendCertificateEmail({
+    mutation: {
+      onSuccess: (result) => {
+        queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+        toast({ title: result.success ? "Email sent" : "Email failed", variant: result.success ? "default" : "destructive" });
+      },
+    },
+  });
+
+  const sendBulkMutation = useSendBulkEmails({
+    mutation: {
+      onSuccess: (result) => {
+        queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+        setSelectedIds([]);
+        toast({ title: `${result.sent} sent, ${result.failed} failed` });
+      },
+      onError: () => toast({ title: "Bulk send failed", variant: "destructive" }),
+    },
+  });
+
+  function handleSearch(e: React.FormEvent) {
+    e.preventDefault();
+    setSearch(searchInput);
+    setPage(1);
+  }
+
+  function toggleSelect(id: number) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  const totalPages = data ? Math.ceil(data.total / data.limit) : 1;
+
+  return (
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="flex items-center justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-[#1a2b4c] tracking-tight">Certificates</h1>
+          <p className="text-gray-500 mt-1">
+            {data ? `${data.total} total certificate${data.total !== 1 ? "s" : ""}` : ""}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          {selectedIds.length > 0 && (
+            <Button
+              onClick={() => sendBulkMutation.mutate({ data: { certificateIds: selectedIds } })}
+              disabled={sendBulkMutation.isPending}
+              className="bg-[#1a2b4c] text-white gap-2"
+              data-testid="button-send-bulk"
+            >
+              <SendHorizontal className="h-4 w-4" />
+              Send {selectedIds.length} Email{selectedIds.length !== 1 ? "s" : ""}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            onClick={() => setLocation("/certificates/upload")}
+            className="gap-2"
+            data-testid="button-upload-csv"
+          >
+            <Upload className="h-4 w-4" />
+            Upload CSV
+          </Button>
+        </div>
+      </div>
+
+      <form onSubmit={handleSearch} className="flex gap-2">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <Input
+            placeholder="Search by recipient name..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="pl-9"
+            data-testid="input-search"
+          />
+        </div>
+        <Button type="submit" variant="outline">Search</Button>
+        {search && (
+          <Button type="button" variant="ghost" onClick={() => { setSearch(""); setSearchInput(""); }}>
+            Clear
+          </Button>
+        )}
+      </form>
+
+      {isLoading ? (
+        <div className="space-y-3">
+          {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
+        </div>
+      ) : data && data.data.length > 0 ? (
+        <>
+          <div className="rounded-xl border border-gray-100 shadow-sm overflow-hidden bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 border-b border-gray-100">
+                <tr>
+                  <th className="w-10 px-4 py-3 text-left">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.length === data.data.length}
+                      onChange={(e) =>
+                        setSelectedIds(e.target.checked ? data.data.map((c) => c.id) : [])
+                      }
+                      className="rounded"
+                    />
+                  </th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Recipient</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Event</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Issued</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600">Email</th>
+                  <th className="px-4 py-3 text-left font-semibold text-gray-600">ID</th>
+                  <th className="px-4 py-3 text-right font-semibold text-gray-600">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {data.data.map((cert) => (
+                  <tr
+                    key={cert.id}
+                    className={`hover:bg-slate-50 transition-colors ${selectedIds.includes(cert.id) ? "bg-blue-50" : ""}`}
+                    data-testid={`row-certificate-${cert.id}`}
+                  >
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(cert.id)}
+                        onChange={() => toggleSelect(cert.id)}
+                        className="rounded"
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <div>
+                        <p className="font-medium text-gray-900">{cert.recipientName}</p>
+                        <p className="text-xs text-gray-400">{cert.recipientEmail}</p>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-gray-700">{cert.eventName}</td>
+                    <td className="px-4 py-3 text-gray-500">{format(new Date(cert.issueDate), "MMM d, yyyy")}</td>
+                    <td className="px-4 py-3">
+                      <EmailStatusBadge status={cert.emailStatus} />
+                    </td>
+                    <td className="px-4 py-3">
+                      <code className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">
+                        {cert.certificateId.slice(-8)}
+                      </code>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1 justify-end">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          title="Copy verification link"
+                          onClick={() => {
+                            navigator.clipboard.writeText(cert.verificationUrl);
+                            toast({ title: "Link copied" });
+                          }}
+                          data-testid={`button-copy-${cert.id}`}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          title="Send email"
+                          onClick={() => sendEmailMutation.mutate({ id: cert.id })}
+                          disabled={sendEmailMutation.isPending}
+                          data-testid={`button-send-email-${cert.id}`}
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-red-400 hover:text-red-600 hover:bg-red-50"
+                          title="Delete"
+                          onClick={() => deleteMutation.mutate({ id: cert.id })}
+                          data-testid={`button-delete-${cert.id}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-500">
+                Page {page} of {totalPages}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page === 1}
+                  onClick={() => setPage((p) => p - 1)}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page === totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <Card className="border-0 shadow-sm ring-1 ring-gray-100">
+          <CardContent className="flex flex-col items-center justify-center py-20 text-center">
+            <Award className="h-12 w-12 text-gray-300 mb-4" />
+            <h3 className="text-lg font-semibold text-gray-700 mb-1">No certificates yet</h3>
+            <p className="text-sm text-gray-500 mb-6 max-w-xs">Upload a CSV to generate your first batch of certificates.</p>
+            <Button onClick={() => setLocation("/certificates/upload")} className="bg-[#1a2b4c] text-white gap-2">
+              <Upload className="h-4 w-4" /> Upload CSV
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

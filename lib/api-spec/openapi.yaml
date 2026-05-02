@@ -3,20 +3,34 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: CertStack API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: organizations
+    description: Organization management
+  - name: templates
+    description: Certificate template management
+  - name: certificates
+    description: Certificate management
+  - name: verification
+    description: Certificate verification
+  - name: emails
+    description: Email management
+  - name: analytics
+    description: Dashboard analytics
+  - name: storage
+    description: Object storage
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +38,385 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ── Organization ──────────────────────────────────────────
+  /organizations/me:
+    get:
+      operationId: getMyOrganization
+      tags: [organizations]
+      summary: Get current org
+      responses:
+        "200":
+          description: Current organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "404":
+          description: Not found
+
+    put:
+      operationId: updateOrganization
+      tags: [organizations]
+      summary: Update organization profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationBody"
+      responses:
+        "200":
+          description: Updated organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+
+  /organizations/setup:
+    post:
+      operationId: setupOrganization
+      tags: [organizations]
+      summary: Create or fetch org for authenticated user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupOrganizationBody"
+      responses:
+        "200":
+          description: Organization created or fetched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+
+  # ── Templates ─────────────────────────────────────────────
+  /templates:
+    get:
+      operationId: listTemplates
+      tags: [templates]
+      summary: List certificate templates for org
+      responses:
+        "200":
+          description: List of templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Template"
+
+    post:
+      operationId: createTemplate
+      tags: [templates]
+      summary: Create a new certificate template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTemplateBody"
+      responses:
+        "201":
+          description: Template created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+
+  /templates/{id}:
+    get:
+      operationId: getTemplate
+      tags: [templates]
+      summary: Get a template by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "404":
+          description: Not found
+
+    put:
+      operationId: updateTemplate
+      tags: [templates]
+      summary: Update a template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTemplateBody"
+      responses:
+        "200":
+          description: Updated template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+
+    delete:
+      operationId: deleteTemplate
+      tags: [templates]
+      summary: Delete a template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # ── Certificates ──────────────────────────────────────────
+  /certificates:
+    get:
+      operationId: listCertificates
+      tags: [certificates]
+      summary: List certificates for org
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: templateId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated list of certificates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CertificateListResponse"
+
+  /certificates/upload-csv:
+    post:
+      operationId: uploadCsvCertificates
+      tags: [certificates]
+      summary: Parse CSV/XLSX and generate certificates in bulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadCsvBody"
+      responses:
+        "202":
+          description: Bulk generation accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkGenerationResponse"
+
+  /certificates/{id}:
+    get:
+      operationId: getCertificate
+      tags: [certificates]
+      summary: Get a certificate by internal ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Certificate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Certificate"
+        "404":
+          description: Not found
+
+    delete:
+      operationId: deleteCertificate
+      tags: [certificates]
+      summary: Revoke/delete a certificate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /certificates/{id}/send-email:
+    post:
+      operationId: sendCertificateEmail
+      tags: [certificates]
+      summary: Send certificate email to recipient
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Email queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailResult"
+
+  /certificates/send-bulk:
+    post:
+      operationId: sendBulkEmails
+      tags: [certificates]
+      summary: Send emails for all unsent certificates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendBulkEmailsBody"
+      responses:
+        "202":
+          description: Bulk email send accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkEmailResponse"
+
+  # ── Verification (public) ─────────────────────────────────
+  /verify/{certificateId}:
+    get:
+      operationId: verifyCertificate
+      tags: [verification]
+      summary: Public certificate verification endpoint
+      parameters:
+        - name: certificateId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Certificate verification data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificationResult"
+        "404":
+          description: Certificate not found
+
+  # ── Analytics ─────────────────────────────────────────────
+  /analytics/dashboard:
+    get:
+      operationId: getDashboardAnalytics
+      tags: [analytics]
+      summary: Get org dashboard summary stats
+      responses:
+        "200":
+          description: Dashboard analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardAnalytics"
+
+  /analytics/recent-activity:
+    get:
+      operationId: getRecentActivity
+      tags: [analytics]
+      summary: Get recent certificate and email activity
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        "200":
+          description: Recent activity items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+
+  /analytics/email-stats:
+    get:
+      operationId: getEmailStats
+      tags: [analytics]
+      summary: Get email campaign stats per template
+      responses:
+        "200":
+          description: Email stats per template
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EmailStat"
+
+  # ── Storage ───────────────────────────────────────────────
+  /storage/uploads/request-url:
+    post:
+      operationId: requestUploadUrl
+      tags: [storage]
+      summary: Request a presigned upload URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestUploadUrlBody"
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestUploadUrlResponse"
+
+  /storage/objects/{objectPath}:
+    get:
+      operationId: getStorageObject
+      tags: [storage]
+      summary: Serve a stored object
+      parameters:
+        - name: objectPath
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Object file
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +424,341 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    Organization:
+      type: object
+      properties:
+        id:
+          type: integer
+        clerkUserId:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, clerkUserId, name, email, createdAt]
+
+    UpdateOrganizationBody:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+
+    SetupOrganizationBody:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+      required: [name, email]
+
+    Template:
+      type: object
+      properties:
+        id:
+          type: integer
+        orgId:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        templateHtml:
+          type: string
+        backgroundImageUrl:
+          type: string
+          nullable: true
+        primaryColor:
+          type: string
+          nullable: true
+        fontFamily:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        certificateCount:
+          type: integer
+      required: [id, orgId, name, templateHtml, createdAt, certificateCount]
+
+    CreateTemplateBody:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        templateHtml:
+          type: string
+        backgroundImageUrl:
+          type: string
+          nullable: true
+        primaryColor:
+          type: string
+          nullable: true
+        fontFamily:
+          type: string
+          nullable: true
+      required: [name, templateHtml]
+
+    UpdateTemplateBody:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        templateHtml:
+          type: string
+        backgroundImageUrl:
+          type: string
+          nullable: true
+        primaryColor:
+          type: string
+          nullable: true
+        fontFamily:
+          type: string
+          nullable: true
+
+    Certificate:
+      type: object
+      properties:
+        id:
+          type: integer
+        certificateId:
+          type: string
+        orgId:
+          type: integer
+        templateId:
+          type: integer
+          nullable: true
+        recipientName:
+          type: string
+        recipientEmail:
+          type: string
+        eventName:
+          type: string
+        issueDate:
+          type: string
+          format: date
+        fileUrl:
+          type: string
+          nullable: true
+        verificationUrl:
+          type: string
+        emailStatus:
+          type: string
+          enum: [pending, sent, failed]
+        createdAt:
+          type: string
+          format: date-time
+        organizationName:
+          type: string
+      required: [id, certificateId, orgId, recipientName, recipientEmail, eventName, issueDate, verificationUrl, emailStatus, createdAt, organizationName]
+
+    CertificateListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Certificate"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required: [data, total, page, limit]
+
+    UploadCsvBody:
+      type: object
+      properties:
+        templateId:
+          type: integer
+          nullable: true
+        objectPath:
+          type: string
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/CsvRow"
+      required: [rows]
+
+    CsvRow:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        event:
+          type: string
+        issueDate:
+          type: string
+      required: [name, email, event, issueDate]
+
+    BulkGenerationResponse:
+      type: object
+      properties:
+        accepted:
+          type: integer
+        skipped:
+          type: integer
+        certificateIds:
+          type: array
+          items:
+            type: string
+      required: [accepted, skipped, certificateIds]
+
+    EmailResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required: [success, message]
+
+    SendBulkEmailsBody:
+      type: object
+      properties:
+        certificateIds:
+          type: array
+          items:
+            type: integer
+      required: [certificateIds]
+
+    BulkEmailResponse:
+      type: object
+      properties:
+        sent:
+          type: integer
+        failed:
+          type: integer
+      required: [sent, failed]
+
+    VerificationResult:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        certificateId:
+          type: string
+        recipientName:
+          type: string
+        issuerOrganization:
+          type: string
+        eventName:
+          type: string
+        issueDate:
+          type: string
+          format: date
+        fileUrl:
+          type: string
+          nullable: true
+        linkedInUrl:
+          type: string
+      required: [valid, certificateId, recipientName, issuerOrganization, eventName, issueDate, linkedInUrl]
+
+    DashboardAnalytics:
+      type: object
+      properties:
+        totalCertificates:
+          type: integer
+        totalTemplates:
+          type: integer
+        emailsSent:
+          type: integer
+        emailsPending:
+          type: integer
+        emailsFailed:
+          type: integer
+        certificatesThisMonth:
+          type: integer
+        topEvents:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopEvent"
+      required: [totalCertificates, totalTemplates, emailsSent, emailsPending, emailsFailed, certificatesThisMonth, topEvents]
+
+    TopEvent:
+      type: object
+      properties:
+        eventName:
+          type: string
+        count:
+          type: integer
+      required: [eventName, count]
+
+    ActivityItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [certificate_created, email_sent, email_failed]
+        recipientName:
+          type: string
+        eventName:
+          type: string
+        certificateId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, type, recipientName, eventName, certificateId, createdAt]
+
+    EmailStat:
+      type: object
+      properties:
+        templateId:
+          type: integer
+        templateName:
+          type: string
+        totalCertificates:
+          type: integer
+        emailsSent:
+          type: integer
+        emailsPending:
+          type: integer
+        emailsFailed:
+          type: integer
+      required: [templateId, templateName, totalCertificates, emailsSent, emailsPending, emailsFailed]
+
+    RequestUploadUrlBody:
+      type: object
+      properties:
+        name:
+          type: string
+        size:
+          type: integer
+        contentType:
+          type: string
+      required: [name, size, contentType]
+
+    RequestUploadUrlResponse:
+      type: object
+      properties:
+        uploadURL:
+          type: string
+        objectPath:
+          type: string
+      required: [uploadURL, objectPath]
