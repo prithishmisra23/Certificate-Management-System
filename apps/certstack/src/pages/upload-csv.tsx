@@ -89,13 +89,20 @@ export default function UploadCsv() {
           const event = row["event"] || row["Event"] || row["course"] || row["Course"] || row["event_name"] || "";
           const issueDate = row["issueDate"] || row["issue_date"] || row["date"] || row["Date"] || new Date().toISOString().slice(0, 10);
 
+          const validDate = /^\d{4}-\d{2}-\d{2}$/.test(issueDate) &&
+            !Number.isNaN(new Date(`${issueDate}T00:00:00.000Z`).valueOf()) &&
+            new Date(`${issueDate}T00:00:00.000Z`).toISOString().slice(0, 10) === issueDate;
+
           if (!name) errs.push(`Row ${rowNum}: missing name`);
+          else if (name.trim().length > 200) errs.push(`Row ${rowNum}: name exceeds 200 characters`);
           const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
           if (!validEmail) errs.push(`Row ${rowNum}: invalid email`);
           if (!event) errs.push(`Row ${rowNum}: missing event`);
+          else if (event.trim().length > 200) errs.push(`Row ${rowNum}: event exceeds 200 characters`);
+          if (!validDate) errs.push(`Row ${rowNum}: issueDate must use YYYY-MM-DD`);
 
-          if (name && validEmail && event) {
-            parsed.push({ name, email, event, issueDate });
+          if (name && name.trim().length <= 200 && validEmail && event && event.trim().length <= 200 && validDate) {
+            parsed.push({ name: name.trim(), email: email.trim(), event: event.trim(), issueDate });
           }
         });
 
