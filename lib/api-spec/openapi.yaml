@@ -183,7 +183,7 @@ paths:
             type: integer
       responses:
         "204":
-          description: Deleted
+          description: Revoked
 
   # ── Certificates ──────────────────────────────────────────
   /certificates:
@@ -222,7 +222,7 @@ paths:
     post:
       operationId: uploadCsvCertificates
       tags: [certificates]
-      summary: Parse CSV/XLSX and generate certificates in bulk
+      summary: Validate CSV rows and generate certificate records in bulk
       requestBody:
         required: true
         content:
@@ -261,7 +261,7 @@ paths:
     delete:
       operationId: deleteCertificate
       tags: [certificates]
-      summary: Revoke/delete a certificate
+      summary: Revoke a certificate without deleting its audit record
       parameters:
         - name: id
           in: path
@@ -285,7 +285,7 @@ paths:
             type: integer
       responses:
         "200":
-          description: Email queued
+          description: Email delivery result
           content:
             application/json:
               schema:
@@ -295,7 +295,7 @@ paths:
     post:
       operationId: sendBulkEmails
       tags: [certificates]
-      summary: Send emails for all unsent certificates
+      summary: Send emails for the selected certificate records
       requestBody:
         required: true
         content:
