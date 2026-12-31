@@ -17,6 +17,12 @@ function generateCertificateId(orgId: number): string {
   return `CERT-${new Date().getFullYear()}-${orgId}-${crypto.randomBytes(16).toString("hex").toUpperCase()}`;
 }
 
+function isValidIsoDate(value: string): boolean {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function generateVerificationUrl(certId: string): string {
   const configured = process.env.APP_URL ?? process.env.PUBLIC_APP_URL ?? "http://localhost:5173";
   const base = new URL(configured);
@@ -77,8 +83,7 @@ router.post("/certificates/upload-csv", async (req, res) => {
     typeof row?.name === "string" && row.name.trim().length > 0 && row.name.length <= 200 &&
     typeof row?.email === "string" && emailPattern.test(row.email.trim()) &&
     typeof row?.event === "string" && row.event.trim().length > 0 && row.event.length <= 200 &&
-    typeof row?.issueDate === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(row.issueDate) &&
-    !Number.isNaN(Date.parse(`${row.issueDate}T00:00:00.000Z`))
+    typeof row?.issueDate === "string" && isValidIsoDate(row.issueDate)
   );
   const values = validRows.map((row: any) => {
     const certificateId = generateCertificateId(orgId);
@@ -89,15 +94,18 @@ router.post("/certificates/upload-csv", async (req, res) => {
       verificationUrl: generateVerificationUrl(certificateId), emailStatus: "pending" as const,
     };
   });
-  const inserted: Array<{ id: number; certificateId: string }> = [];
-  for (let offset = 0; offset < values.length; offset += 500) {
-    const batch = values.slice(offset, offset + 500);
-    const result = await db.insert(certificatesTable).values(batch).returning({
-      id: certificatesTable.id,
-      certificateId: certificatesTable.certificateId,
-    });
-    inserted.push(...result);
-  }
+  const inserted = await db.transaction(async (tx) => {
+    const created: Array<{ id: number; certificateId: string }> = [];
+    for (let offset = 0; offset < values.length; offset += 500) {
+      const batch = values.slice(offset, offset + 500);
+      const result = await tx.insert(certificatesTable).values(batch).returning({
+        id: certificatesTable.id,
+        certificateId: certificatesTable.certificateId,
+      });
+      created.push(...result);
+    }
+    return created;
+  });
   return res.status(202).json({
     accepted: inserted.length,
     skipped: rows.length - inserted.length,
