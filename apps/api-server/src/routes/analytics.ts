@@ -1,13 +1,8 @@
 import { Router } from "express";
 import { getAuth } from "@clerk/express";
 import { db } from "@workspace/db";
-import {
-  organizationsTable,
-  certificatesTable,
-  emailLogsTable,
-  templatesTable,
-} from "@workspace/db";
-import { eq, desc, sql, and, gte } from "drizzle-orm";
+import { organizationsTable, certificatesTable, templatesTable } from "@workspace/db";
+import { eq, desc, sql, and, isNull } from "drizzle-orm";
 
 const router = Router();
 
@@ -37,12 +32,12 @@ router.get("/analytics/dashboard", async (req, res) => {
       certificatesThisMonth: sql<number>`count(*) filter (where ${certificatesTable.createdAt} >= ${startOfMonth.toISOString()})::int`,
     })
     .from(certificatesTable)
-    .where(eq(certificatesTable.orgId, org.id));
+    .where(and(eq(certificatesTable.orgId, org.id), isNull(certificatesTable.revokedAt)));
 
   const [templateCount] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(templatesTable)
-    .where(eq(templatesTable.orgId, org.id));
+    .where(and(eq(templatesTable.orgId, org.id), isNull(certificatesTable.revokedAt)));
 
   const topEvents = await db
     .select({
@@ -76,7 +71,7 @@ router.get("/analytics/recent-activity", async (req, res) => {
   const limit = Math.min(parseInt(String(req.query.limit ?? "10")), 50);
 
   const certs = await db.query.certificatesTable.findMany({
-    where: eq(certificatesTable.orgId, org.id),
+    where: and(eq(certificatesTable.orgId, org.id), isNull(certificatesTable.revokedAt)),
     orderBy: [desc(certificatesTable.createdAt)],
     limit,
   });
