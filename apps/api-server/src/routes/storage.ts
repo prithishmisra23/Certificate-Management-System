@@ -108,8 +108,12 @@ router.get("/storage/objects/*path", async (req: Request, res: Response) => {
     const response = await objectStorageService.downloadObject(objectFile);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
-    if (response.body) Readable.fromWeb(response.body as ReadableStream<Uint8Array>).pipe(res);
-    else res.end();
+    if (response.body) {
+      Readable.fromWeb(response.body as ReadableStream<Uint8Array>).pipe(res);
+      return;
+    }
+    res.end();
+    return;
   } catch (error) {
     if (error instanceof ObjectNotFoundError) return res.status(404).json({ error: "Object not found" });
     req.log.error({ err: error }, "Error serving private object");
