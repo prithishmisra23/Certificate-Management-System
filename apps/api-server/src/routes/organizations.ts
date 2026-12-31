@@ -79,7 +79,7 @@ router.put("/organizations/me", async (req, res) => {
   const parsed = validateProfile(req.body ?? {}, true);
   if ("error" in parsed) return res.status(400).json({ error: parsed.error });
   const [updated] = await db.update(organizationsTable)
-    .set(parsed.values)
+    .set(parsed.values as Partial<typeof organizationsTable.$inferInsert>)
     .where(eq(organizationsTable.id, org.id))
     .returning();
   return res.json(updated);
