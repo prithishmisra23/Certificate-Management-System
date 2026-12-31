@@ -2,7 +2,7 @@
 
 CertStack is a multi-tenant certificate issuance and verification platform for institutions, training providers, and event organizers.
 
-It provides organization accounts, reusable HTML templates, CSV-based bulk issuance, certificate records, public verification pages, and SMTP delivery. The codebase is maintained as an independent project and does not depend on a hosted IDE runtime.
+It provides organization accounts, reusable HTML templates, CSV-based bulk issuance, certificate records, public verification pages, and SMTP delivery. The codebase is maintained as an independent product and deployed on infrastructure configured by its maintainers.
 
 ## Architecture
 
