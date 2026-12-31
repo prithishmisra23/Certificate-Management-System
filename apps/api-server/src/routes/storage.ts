@@ -5,7 +5,6 @@ import { RequestUploadUrlBody, RequestUploadUrlResponse } from "@workspace/api-z
 import { db, organizationsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
-import { ObjectPermission } from "../lib/objectAcl";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -45,8 +44,12 @@ router.get("/storage/public-objects/*filePath", async (req: Request, res: Respon
     const response = await objectStorageService.downloadObject(file);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
-    if (response.body) Readable.fromWeb(response.body as ReadableStream<Uint8Array>).pipe(res);
-    else res.end();
+    if (response.body) {
+      Readable.fromWeb(response.body as ReadableStream<Uint8Array>).pipe(res);
+      return;
+    }
+    res.end();
+    return;
   } catch (error) {
     if (error instanceof ObjectNotFoundError) return res.status(404).json({ error: "File not found" });
     req.log.error({ err: error }, "Error serving public object");
