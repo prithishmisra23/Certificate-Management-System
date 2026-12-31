@@ -161,9 +161,9 @@ export default function Certificates() {
                   <th className="w-10 px-4 py-3 text-left">
                     <input
                       type="checkbox"
-                      checked={selectedIds.length === data.data.length}
+                      checked={data.data.filter((c) => !c.revokedAt).length > 0 && data.data.filter((c) => !c.revokedAt).every((c) => selectedIds.includes(c.id))}
                       onChange={(e) =>
-                        setSelectedIds(e.target.checked ? data.data.map((c) => c.id) : [])
+                        setSelectedIds(e.target.checked ? data.data.filter((c) => !c.revokedAt).map((c) => c.id) : [])
                       }
                       className="rounded"
                     />
@@ -188,6 +188,7 @@ export default function Certificates() {
                         type="checkbox"
                         checked={selectedIds.includes(cert.id)}
                         onChange={() => toggleSelect(cert.id)}
+                        disabled={!!cert.revokedAt}
                         className="rounded"
                       />
                     </td>
@@ -229,7 +230,6 @@ export default function Certificates() {
                           title="Send email"
                           onClick={() => sendEmailMutation.mutate({ id: cert.id })}
                           disabled={sendEmailMutation.isPending || !!cert.revokedAt}
-                          disabled={sendEmailMutation.isPending}
                           data-testid={`button-send-email-${cert.id}`}
                         >
                           <Mail className="h-3.5 w-3.5" />
@@ -240,6 +240,7 @@ export default function Certificates() {
                           className="h-7 w-7 text-red-400 hover:text-red-600 hover:bg-red-50"
                           title="Revoke certificate"
                           onClick={() => deleteMutation.mutate({ id: cert.id })}
+                          disabled={!!cert.revokedAt || deleteMutation.isPending}
                           data-testid={`button-delete-${cert.id}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
