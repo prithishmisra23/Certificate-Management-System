@@ -16,6 +16,7 @@ export const certificatesTable = pgTable("certificates", {
   fileUrl: text("file_url"),
   verificationUrl: text("verification_url").notNull(),
   emailStatus: text("email_status", { enum: ["pending", "sent", "failed"] }).default("pending").notNull(),
+  revokedAt: timestamp("revoked_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

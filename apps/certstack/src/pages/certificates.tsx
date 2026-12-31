@@ -56,7 +56,7 @@ export default function Certificates() {
     mutation: {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
-        toast({ title: "Certificate deleted" });
+        toast({ title: "Certificate revoked" });
       },
       onError: () => toast({ title: "Failed to delete", variant: "destructive" }),
     },
@@ -161,9 +161,9 @@ export default function Certificates() {
                   <th className="w-10 px-4 py-3 text-left">
                     <input
                       type="checkbox"
-                      checked={selectedIds.length === data.data.length}
+                      checked={data.data.filter((c) => !c.revokedAt).length > 0 && data.data.filter((c) => !c.revokedAt).every((c) => selectedIds.includes(c.id))}
                       onChange={(e) =>
-                        setSelectedIds(e.target.checked ? data.data.map((c) => c.id) : [])
+                        setSelectedIds(e.target.checked ? data.data.filter((c) => !c.revokedAt).map((c) => c.id) : [])
                       }
                       className="rounded"
                     />
@@ -188,6 +188,7 @@ export default function Certificates() {
                         type="checkbox"
                         checked={selectedIds.includes(cert.id)}
                         onChange={() => toggleSelect(cert.id)}
+                        disabled={!!cert.revokedAt}
                         className="rounded"
                       />
                     </td>
@@ -200,7 +201,7 @@ export default function Certificates() {
                     <td className="px-4 py-3 text-gray-700">{cert.eventName}</td>
                     <td className="px-4 py-3 text-gray-500">{format(new Date(cert.issueDate), "MMM d, yyyy")}</td>
                     <td className="px-4 py-3">
-                      <EmailStatusBadge status={cert.emailStatus} />
+                      {cert.revokedAt ? <Badge className="bg-red-100 text-red-700">Revoked</Badge> : <EmailStatusBadge status={cert.emailStatus} />}
                     </td>
                     <td className="px-4 py-3">
                       <code className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">
@@ -228,7 +229,7 @@ export default function Certificates() {
                           className="h-7 w-7"
                           title="Send email"
                           onClick={() => sendEmailMutation.mutate({ id: cert.id })}
-                          disabled={sendEmailMutation.isPending}
+                          disabled={sendEmailMutation.isPending || !!cert.revokedAt}
                           data-testid={`button-send-email-${cert.id}`}
                         >
                           <Mail className="h-3.5 w-3.5" />
@@ -237,8 +238,9 @@ export default function Certificates() {
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-red-400 hover:text-red-600 hover:bg-red-50"
-                          title="Delete"
+                          title="Revoke certificate"
                           onClick={() => deleteMutation.mutate({ id: cert.id })}
+                          disabled={!!cert.revokedAt || deleteMutation.isPending}
                           data-testid={`button-delete-${cert.id}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />

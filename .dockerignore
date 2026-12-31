@@ -1,0 +1,20 @@
+# Git metadata and local dependency trees
+.git
+.gitignore
+**/node_modules
+**/dist
+**/.turbo
+**/.cache
+**/.local
+coverage
+tmp
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx

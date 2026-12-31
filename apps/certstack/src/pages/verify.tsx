@@ -68,8 +68,8 @@ export default function Verify() {
           </Card>
         ) : (
           <div className="w-full max-w-xl space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <Card className="border-0 shadow-lg overflow-hidden">
-              <div className="bg-[#1a2b4c] px-6 py-5 flex items-center gap-4">
+            <Card className="certificate-print border-0 shadow-lg overflow-hidden">
+              <div className="no-print bg-[#1a2b4c] px-6 py-5 flex items-center gap-4">
                 <div className="h-14 w-14 bg-green-500 rounded-full flex items-center justify-center flex-shrink-0">
                   <ShieldCheck className="h-8 w-8 text-white" />
                 </div>
@@ -80,7 +80,20 @@ export default function Verify() {
               </div>
 
               <CardContent className="py-6 space-y-5">
-                <div className="grid grid-cols-2 gap-4">
+                <section className="certificate-sheet rounded-lg border-[5px] border-double border-[#c49a45] bg-[#fffdf7] px-8 py-10 text-center text-[#1a2b4c]">
+                  <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#9a762f]">CertStack Verified Credential</p>
+                  <h2 className="mt-5 font-serif text-3xl font-bold tracking-wide">Certificate of Completion</h2>
+                  <p className="mt-6 text-sm text-slate-500">This certificate is proudly presented to</p>
+                  <p className="mt-3 break-words font-serif text-4xl font-semibold">{data.recipientName}</p>
+                  <div className="mx-auto mt-4 h-px w-3/4 bg-[#c49a45]" />
+                  <p className="mt-5 text-sm text-slate-500">for successfully completing</p>
+                  <p className="mt-2 font-serif text-2xl font-semibold">{data.eventName}</p>
+                  <p className="mt-8 text-sm">Issued by <strong>{data.issuerOrganization}</strong></p>
+                  <p className="mt-2 text-xs text-slate-500">{format(new Date(data.issueDate), "MMMM d, yyyy")}</p>
+                  <p className="mt-7 break-all font-mono text-[10px] text-slate-500">Credential ID · {data.certificateId}</p>
+                </section>
+
+                <div className="verification-details grid grid-cols-2 gap-4">
                   <InfoBlock icon={User} label="Recipient" value={data.recipientName} />
                   <InfoBlock icon={Building2} label="Issued By" value={data.issuerOrganization} />
                   <InfoBlock icon={Award} label="Certificate ID" value={data.certificateId} mono />
@@ -91,8 +104,8 @@ export default function Verify() {
                   />
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 pt-2 border-t border-gray-100">
-                  {data.fileUrl && (
+                <div className="no-print flex flex-col sm:flex-row gap-3 pt-2 border-t border-gray-100">
+                  {data.fileUrl ? (
                     <Button
                       asChild
                       className="flex-1 bg-[#1a2b4c] text-white gap-2"
@@ -102,6 +115,15 @@ export default function Verify() {
                         <Download className="h-4 w-4" />
                         Download Certificate
                       </a>
+                    </Button>
+                  ) : (
+                    <Button
+                      className="flex-1 bg-[#1a2b4c] text-white gap-2"
+                      onClick={() => window.print()}
+                      data-testid="button-print-certificate"
+                    >
+                      <Download className="h-4 w-4" />
+                      Save as PDF
                     </Button>
                   )}
                   <Button

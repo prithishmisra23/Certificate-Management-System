@@ -296,17 +296,17 @@ export default function Templates() {
               {previewHtml && (
                 <div>
                   <p className="text-sm font-medium text-gray-700 mb-2">Preview</p>
-                  <div
-                    className="border rounded-lg overflow-hidden"
-                    style={{ transform: "scale(0.6)", transformOrigin: "top left", height: "320px", width: "166.67%" }}
-                  >
-                    <div dangerouslySetInnerHTML={{ __html: previewHtml
+                  <iframe
+                    title="Certificate template preview"
+                    sandbox=""
+                    referrerPolicy="no-referrer"
+                    className="h-80 w-full rounded-lg border bg-white"
+                    srcDoc={previewHtml
                       .replace(/\{\{name\}\}/g, "Jane Smith")
                       .replace(/\{\{event\}\}/g, "Sample Course")
                       .replace(/\{\{date\}\}/g, "May 2, 2025")
-                      .replace(/\{\{certId\}\}/g, "CERT-2025-1-ABC123")
-                    }} />
-                  </div>
+                      .replace(/\{\{certId\}\}/g, "CERT-2025-1-ABC123")}
+                  />
                 </div>
               )}
               <DialogFooter>

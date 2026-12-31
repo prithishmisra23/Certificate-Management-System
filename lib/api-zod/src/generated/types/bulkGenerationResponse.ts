@@ -10,4 +10,5 @@ export interface BulkGenerationResponse {
   accepted: number;
   skipped: number;
   certificateIds: string[];
+  certificateDatabaseIds: number[];
 }

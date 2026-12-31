@@ -29,13 +29,31 @@ export default function UploadCsv() {
 
   const { data: templates } = useListTemplates({ query: { queryKey: getListTemplatesQueryKey() } });
 
+  const sendBulkMutation = useSendBulkEmails({
+    mutation: {
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey({}) }),
+    },
+  });
+
   const uploadMutation = useUploadCsvCertificates({
     mutation: {
       onSuccess: async (res) => {
         setResult({ accepted: res.accepted, skipped: res.skipped });
         queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey({}) });
-        if (sendEmails && res.certificateIds.length > 0) {
-          toast({ title: "Queuing emails..." });
+        if (sendEmails && res.certificateDatabaseIds.length > 0) {
+          try {
+            let sent = 0;
+            let failed = 0;
+            for (let offset = 0; offset < res.certificateDatabaseIds.length; offset += 500) {
+              const batch = res.certificateDatabaseIds.slice(offset, offset + 500);
+              const emailResult = await sendBulkMutation.mutateAsync({ data: { certificateIds: batch } });
+              sent += emailResult.sent;
+              failed += emailResult.failed;
+            }
+            toast({ title: `${sent} emails sent, ${failed} failed` });
+          } catch {
+            toast({ title: "Certificates generated, but email delivery failed", variant: "destructive" });
+          }
         }
         setStep("done");
       },
@@ -44,11 +62,23 @@ export default function UploadCsv() {
   });
 
   function parseFile(file: File) {
+    if (!file.name.toLowerCase().endsWith(".csv") && file.type !== "text/csv") {
+      toast({ title: "Please upload a CSV file", variant: "destructive" });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: "CSV exceeds the 5 MB limit", variant: "destructive" });
+      return;
+    }
     setFileName(file.name);
     Papa.parse<Record<string, string>>(file, {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
+        if (results.data.length > 10_000) {
+          toast({ title: "CSV exceeds the 10,000-row limit", variant: "destructive" });
+          return;
+        }
         const errs: string[] = [];
         const parsed: CsvRow[] = [];
 
@@ -59,12 +89,20 @@ export default function UploadCsv() {
           const event = row["event"] || row["Event"] || row["course"] || row["Course"] || row["event_name"] || "";
           const issueDate = row["issueDate"] || row["issue_date"] || row["date"] || row["Date"] || new Date().toISOString().slice(0, 10);
 
-          if (!name) errs.push(`Row ${rowNum}: missing name`);
-          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.push(`Row ${rowNum}: invalid email`);
-          if (!event) errs.push(`Row ${rowNum}: missing event`);
+          const validDate = /^\d{4}-\d{2}-\d{2}$/.test(issueDate) &&
+            !Number.isNaN(new Date(`${issueDate}T00:00:00.000Z`).valueOf()) &&
+            new Date(`${issueDate}T00:00:00.000Z`).toISOString().slice(0, 10) === issueDate;
 
-          if (name && email && event) {
-            parsed.push({ name, email, event, issueDate });
+          if (!name) errs.push(`Row ${rowNum}: missing name`);
+          else if (name.trim().length > 200) errs.push(`Row ${rowNum}: name exceeds 200 characters`);
+          const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+          if (!validEmail) errs.push(`Row ${rowNum}: invalid email`);
+          if (!event) errs.push(`Row ${rowNum}: missing event`);
+          else if (event.trim().length > 200) errs.push(`Row ${rowNum}: event exceeds 200 characters`);
+          if (!validDate) errs.push(`Row ${rowNum}: issueDate must use YYYY-MM-DD`);
+
+          if (name && name.trim().length <= 200 && validEmail && event && event.trim().length <= 200 && validDate) {
+            parsed.push({ name: name.trim(), email: email.trim(), event: event.trim(), issueDate });
           }
         });
 
@@ -149,11 +187,11 @@ export default function UploadCsv() {
               >
                 <Upload className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <p className="font-medium text-gray-700">Drop your CSV here or click to browse</p>
-                <p className="text-sm text-gray-400 mt-1">CSV or XLSX with columns: name, email, event, issueDate</p>
+                <p className="text-sm text-gray-400 mt-1">CSV with columns: name, email, event, issueDate</p>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,.xlsx"
+                  accept=".csv,text/csv"
                   className="hidden"
                   onChange={handleFileInput}
                   data-testid="input-file-upload"
