@@ -81,6 +81,7 @@ export interface Certificate {
   fileUrl?: string | null;
   verificationUrl: string;
   emailStatus: CertificateEmailStatus;
+  revokedAt?: string | null;
   createdAt: string;
   organizationName: string;
 }
@@ -109,6 +110,7 @@ export interface BulkGenerationResponse {
   accepted: number;
   skipped: number;
   certificateIds: string[];
+  certificateDatabaseIds: number[];
 }
 
 export interface EmailResult {

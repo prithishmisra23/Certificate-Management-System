@@ -107,7 +107,10 @@ router.put("/templates/:id", async (req, res) => {
     .where(eq(templatesTable.id, id))
     .returning();
 
-  return res.json({ ...updated, certificateCount: existing ? 0 : 0 });
+  const [count] = await db.select({ certificateCount: sql<number>`count(*)::int` })
+    .from(certificatesTable)
+    .where(eq(certificatesTable.templateId, id));
+  return res.json({ ...updated, certificateCount: count.certificateCount });
 });
 
 router.delete("/templates/:id", async (req, res) => {

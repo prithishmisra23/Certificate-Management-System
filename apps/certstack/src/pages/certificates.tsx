@@ -56,7 +56,7 @@ export default function Certificates() {
     mutation: {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
-        toast({ title: "Certificate deleted" });
+        toast({ title: "Certificate revoked" });
       },
       onError: () => toast({ title: "Failed to delete", variant: "destructive" }),
     },
@@ -200,7 +200,7 @@ export default function Certificates() {
                     <td className="px-4 py-3 text-gray-700">{cert.eventName}</td>
                     <td className="px-4 py-3 text-gray-500">{format(new Date(cert.issueDate), "MMM d, yyyy")}</td>
                     <td className="px-4 py-3">
-                      <EmailStatusBadge status={cert.emailStatus} />
+                      {cert.revokedAt ? <Badge className="bg-red-100 text-red-700">Revoked</Badge> : <EmailStatusBadge status={cert.emailStatus} />}
                     </td>
                     <td className="px-4 py-3">
                       <code className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">
@@ -228,6 +228,7 @@ export default function Certificates() {
                           className="h-7 w-7"
                           title="Send email"
                           onClick={() => sendEmailMutation.mutate({ id: cert.id })}
+                          disabled={sendEmailMutation.isPending || !!cert.revokedAt}
                           disabled={sendEmailMutation.isPending}
                           data-testid={`button-send-email-${cert.id}`}
                         >
@@ -237,7 +238,7 @@ export default function Certificates() {
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-red-400 hover:text-red-600 hover:bg-red-50"
-                          title="Delete"
+                          title="Revoke certificate"
                           onClick={() => deleteMutation.mutate({ id: cert.id })}
                           data-testid={`button-delete-${cert.id}`}
                         >

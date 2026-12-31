@@ -1,154 +1,153 @@
-<div align="center">
-  <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=40&pause=1000&color=F59E0B&center=true&vCenter=true&width=800&lines=CertStack;Automated+Certificate+Issuance;Immutable+Verification+Engine" alt="Typing SVG" />
-  
-  <br/>
+# CertStack
 
-  [![Status](https://img.shields.io/badge/Status-Active_Development-F59E0B?style=for-the-badge&logo=statuspage)](#)
-  [![Language](https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge&logo=typescript)](#)
-  [![Framework](https://img.shields.io/badge/Framework-React_19-61DAFB?style=for-the-badge&logo=react)](#)
-  [![License](https://img.shields.io/badge/License-MIT-000000?style=for-the-badge&logo=opensourceinitiative)](#)
-</div>
+CertStack is a multi-tenant certificate issuance and verification platform for institutions, training providers, and event organizers.
 
-<br/>
+It provides organization accounts, reusable HTML templates, CSV-based bulk issuance, certificate records, public verification pages, and SMTP delivery. The codebase is maintained as an independent project and does not depend on a hosted IDE runtime.
 
-<div align="center">
-  <a href="#-exterior--project-overview">🏢 Exterior</a> •
-  <a href="#-reception--about-the-project">🚪 Reception</a> •
-  <a href="#-vision-floor">👔 Vision</a> •
-  <a href="#-product-floor">📦 Product</a> •
-  <a href="#-engineering-floor">⚙️ Engineering</a> •
-  <a href="#-operations-room">📊 Operations</a> •
-  <a href="#-command-center">🎯 Command Center</a>
-</div>
+## Architecture
 
-<br/>
+- **Web:** React 19, Vite, TypeScript, Tailwind CSS, shadcn-style UI components
+- **API:** Node.js, Express 5, TypeScript
+- **Authentication:** Clerk
+- **Database:** PostgreSQL with Drizzle ORM
+- **Object storage:** Google Cloud Storage using Application Default Credentials and V4 signed upload URLs
+- **Email:** SMTP via Nodemailer
+- **Monorepo:** pnpm workspaces
 
----
+## Repository layout
 
-## 🏢 Exterior — Project Overview
-
-| Attribute | Details |
-| :--- | :--- |
-| **Project Name** | CertStack (Certificate Management System) |
-| **Version** | `1.0.0-beta` |
-| **Status** | Active Development |
-| **Type** | Bulk Credential Issuance & Verification |
-| **Primary Stack** | React, TypeScript, Wouter, TailwindCSS |
-| **Repository** | [prithishmisra23/Certificate-Management-System](https://github.com/prithishmisra23/Certificate-Management-System) |
-
-> *"Trust is not assumed; it is cryptographically verified."*
-
----
-
-## 🚪 Reception — About the Project
-
-**CertStack** is a highly robust platform for designing, issuing, and verifying digital certificates in bulk. It simplifies the tedious process of manual certificate generation, replacing it with dynamic templates, CSV bulk uploads, and automated PDF generation. 
-
-### User Mapping
-| User Persona | Primary Use Case |
-| :--- | :--- |
-| **Event Organizer** | Upload a CSV of attendees and bulk-issue participation certificates instantly. |
-| **University Admin** | Manage secure degree issuance with custom-branded templates. |
-| **Employer / Recruiter** | Scan a QR code on a certificate to verify its authenticity cryptographically. |
-
-### The Core Problem Solved
-
-```diff
-❌ Before
-- Manually editing names on hundreds of Word/Canva templates
-- Sending certificates individually via manual email attachments
-- Forgeries and edited PDFs destroying credential integrity
-
-✅ After
-+ Upload 1 CSV -> Generate 1000s of certificates instantly
-+ Automated email dispatches with PDF attachments
-+ Immutable QR code verification linking back to a secure database
+```text
+apps/
+  api-server/       Express API
+  certstack/        Main web application
+  mockup-sandbox/   Isolated component preview workspace
+lib/
+  api-client-react/ Generated React Query client
+  api-spec/         OpenAPI specification
+  api-zod/          Shared API validation and types
+  db/               Drizzle schema and database access
+scripts/            Repository utilities
 ```
 
----
+## Local development
 
-## 👔 Vision Floor
+### Requirements
 
-### Design Philosophy
-| Principle | Application |
-| :--- | :--- |
-| **Bulk Efficiency** | The primary workflow must support processing thousands of records without UI blocking. |
-| **Immutable Truth** | Every issued certificate carries a unique, non-guessable hash for instant verification. |
-| **Template Flexibility** | Drag-and-drop template designer allows infinite custom layouts. |
+- Node.js 20 or newer
+- pnpm 10 or newer
+- PostgreSQL
+- A Clerk application
+- A Google Cloud Storage bucket (needed for uploads)
+- SMTP credentials (needed for email delivery)
 
----
+### Install
 
-## 📦 Product Floor
-
-### Feature Set
-
-| Feature | Status | Description |
-| :--- | :--- | :--- |
-| 📄 **Template Builder** | 🟢 Live | Create custom certificate layouts with dynamic `{Name}` tags. |
-| 📊 **CSV Bulk Processing** | 🟢 Live | Upload a CSV to auto-fill templates and generate batches. |
-| 🔍 **Public Verification** | 🟢 Live | A public portal for employers to verify certificate IDs/QR codes. |
-| 📧 **Auto-Dispatch** | 🟡 Beta | Integration with email providers (Resend) for automated delivery. |
-
-### 🌊 User Flow: Bulk Issuance
-```mermaid
-flowchart TD
-    A[Admin Selects Template] --> B[Upload CSV File]
-    B --> C[Validate CSV Headers]
-    C --> D{Headers Match Template Tags?}
-    D -->|Yes| E[Batch Generate PDFs]
-    D -->|No| F[Display Mapping UI Error]
-    E --> G[Store Hashes in Database]
-    G --> H[Dispatch Emails with Links]
+```bash
+corepack enable
+pnpm install
+cp .env.example .env
 ```
 
----
+Set the values in `.env` before starting the services. Create `secrets/postgres_password.txt` with a strong local password and set `POSTGRES_PASSWORD_FILE` to that path; Docker Compose mounts it as a secret for PostgreSQL.
 
-## ⚙️ Engineering Floor
+### Database
 
-### System Architecture
+The API expects a PostgreSQL connection string in `DATABASE_URL`. Apply the current Drizzle schema:
 
-```mermaid
-graph TB
-    Client[React Admin UI] --> API[Backend API]
-    Public[Verification Portal] --> API
-    
-    API --> PDF[PDF Rendering Engine]
-    API --> DB[(PostgreSQL)]
-    API --> Email[Resend/SMTP]
-    
-    PDF --> Storage[(Blob Storage / S3)]
+```bash
+pnpm --filter @workspace/db push
 ```
 
-### Technology Stack
-| Layer | Technology | Rationale |
-| :--- | :--- | :--- |
-| **Frontend Framework** | React 19 + Vite | High-performance dashboard rendering. |
-| **PDF Generation** | html2pdf / pdf-lib | Client-side and server-side PDF manipulation. |
-| **Styling** | TailwindCSS | Utility-first CSS for complex table data. |
+For production, apply schema changes through a reviewed deployment migration process and take a database backup first.
 
----
+### Run the API
 
-## 🎯 Command Center
+```bash
+pnpm --filter @workspace/api-server run dev
+```
 
-### Current Release Status: `v1.0.0-beta`
+The API listens on `PORT` (default 8080). Health check: `GET /api/healthz`.
 
-- [x] Initial scaffold and routing (`dashboard`, `templates`, `upload-csv`, `verify`).
-- [x] UI mockups for the template builder and CSV mapping.
-- [x] Public verification page structure.
-- [ ] **Pending:** Live backend for PDF generation and blob storage.
-- [ ] **Pending:** SMTP / Resend integration for automated emailing.
+### Run the web app
 
-### Known Limitations & Mitigation
-| Incomplete Feature | Current Mitigation | Target Milestone |
-| :--- | :--- | :--- |
-| **PDF Rendering Engine** | Currently just visual HTML. Requires integration with puppeteer or a robust PDF generation library on the backend. | `v1.1.0` |
-| **Blockchain / Hashing** | Currently using mock verification hashes. Requires secure SHA-256 or Smart Contract integration for true immutability. | `v1.2.0` |
+In a second terminal:
 
----
+```bash
+pnpm --filter @workspace/certstack run dev
+```
 
-<br/>
+The web app defaults to port 5173 and proxies `/api` to `http://localhost:8080`. Override the target with `API_PROXY_TARGET`.
 
-<div align="center">
-  <p><i>"Verifiable achievements."</i></p>
-  <img src="https://img.shields.io/github/followers/prithishmisra23?style=social" alt="GitHub followers" />
-</div>
+## Environment variables
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `PORT` | API | API listen port; defaults to 8080 |
+| `CLERK_PUBLISHABLE_KEY` | API | Clerk publishable key |
+| `CLERK_SECRET_KEY` | API | Clerk secret key |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Web | Clerk publishable key exposed to the browser |
+| `APP_URL` | Yes | Canonical public web origin used in verification links |
+| `CORS_ORIGINS` | Yes | Comma-separated allowed web origins |
+| `VITE_API_BASE_URL` | Optional | Absolute API origin when web and API use different domains |
+| `API_PROXY_TARGET` | Local | Local Vite proxy target |
+| `GCS_BUCKET_NAME` | Storage | Google Cloud Storage bucket |
+| `GCS_PRIVATE_PREFIX` | Storage | Private object prefix; defaults to `private` |
+| `GCS_PUBLIC_PREFIXES` | Storage | Comma-separated public prefixes; defaults to `public` |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Storage | Path to a service-account JSON key; alternatively use workload identity / ADC |
+| `SMTP_HOST` | Email | SMTP host |
+| `SMTP_PORT` | Email | SMTP port; defaults to 587 |
+| `SMTP_SECURE` | Email | Set to `true` for implicit TLS |
+| `SMTP_USER` | Email | SMTP username |
+| `SMTP_PASS` | Email | SMTP password |
+| `FROM_EMAIL` | Email | Verified sender address |
+| `TRUST_PROXY` | Optional | Set to `true` only behind a trusted reverse proxy |
+| `LOG_LEVEL` | Optional | Pino log level; defaults to `info` |
+
+Never commit real credentials, service-account keys, database URLs, or SMTP passwords.
+
+## Current product capabilities
+
+- Clerk-backed sign-in and organization setup
+- Organization-scoped template and certificate CRUD
+- CSV-only validation and bulk certificate record creation (up to 10,000 rows per request)
+- Unique, high-entropy certificate identifiers
+- Public certificate verification endpoint with soft revocation checks
+- Printable certificate view with browser Save as PDF support
+- Single and bulk SMTP delivery with per-certificate email status logging
+- Dashboard and email analytics endpoints
+- Signed Google Cloud Storage upload URLs
+
+## Deployment model
+
+CertStack can be deployed on infrastructure owned by the project:
+
+1. **Web:** Vercel, Cloudflare Pages, or any static hosting provider
+2. **API:** Railway, Render, Fly.io, AWS, or a container host
+3. **Database:** Managed PostgreSQL (for example, Neon, Supabase, or RDS)
+4. **Storage:** Google Cloud Storage with a dedicated service account or workload identity
+5. **Authentication:** Your own Clerk application and keys
+6. **Email:** Your own SMTP provider and verified sending domain
+
+Set `APP_URL` and `CORS_ORIGINS` to the deployed web origin. Set `VITE_API_BASE_URL` only when the API is hosted on a different origin.
+
+## Quality checks
+
+```bash
+pnpm run typecheck
+pnpm run build
+```
+
+## Security notes
+
+- Authenticated API routes derive the organization from the verified Clerk user identity.
+- Certificate and template queries are scoped to the authenticated organization.
+- Verification identifiers use 128 bits of cryptographic randomness.
+- Email HTML interpolations are escaped.
+- Upload URLs are short-lived and limited to an allowlist of file types and a 10 MB object size (validated when an uploaded object is claimed).
+- Private object reads require authentication and an object ACL.
+- Configure rate limiting at the API gateway / reverse proxy before exposing public verification and email endpoints to high-volume traffic.
+
+## License
+
+MIT

@@ -19,6 +19,7 @@ export interface Certificate {
   fileUrl?: string | null;
   verificationUrl: string;
   emailStatus: CertificateEmailStatus;
+  revokedAt?: Date | null;
   createdAt: Date;
   organizationName: string;
 }

@@ -565,6 +565,10 @@ components:
         emailStatus:
           type: string
           enum: [pending, sent, failed]
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -625,7 +629,11 @@ components:
           type: array
           items:
             type: string
-      required: [accepted, skipped, certificateIds]
+        certificateDatabaseIds:
+          type: array
+          items:
+            type: integer
+      required: [accepted, skipped, certificateIds, certificateDatabaseIds]
 
     EmailResult:
       type: object

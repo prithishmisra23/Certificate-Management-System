@@ -17,7 +17,7 @@ router.get("/verify/:certificateId", async (req, res) => {
     where: eq(certificatesTable.certificateId, certificateId),
   });
 
-  if (!cert) {
+  if (!cert || cert.revokedAt) {
     return res.status(404).json({ error: "Certificate not found" });
   }
 
@@ -27,7 +27,6 @@ router.get("/verify/:certificateId", async (req, res) => {
 
   const eventEncoded = encodeURIComponent(cert.eventName);
   const orgEncoded = encodeURIComponent(org?.name ?? "");
-  const dateEncoded = encodeURIComponent(cert.issueDate);
   const linkedInUrl = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${eventEncoded}&organizationName=${orgEncoded}&issueYear=${new Date(cert.issueDate).getFullYear()}&issueMonth=${new Date(cert.issueDate).getMonth() + 1}&certUrl=${encodeURIComponent(cert.verificationUrl)}&certId=${encodeURIComponent(cert.certificateId)}`;
 
   return res.json({
