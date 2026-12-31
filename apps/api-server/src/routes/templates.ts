@@ -133,7 +133,7 @@ router.put("/templates/:id", async (req, res) => {
   const parsed = validateTemplateInput(req.body ?? {}, true);
   if ("error" in parsed) return res.status(400).json({ error: parsed.error });
   const [updated] = await db.update(templatesTable)
-    .set(parsed.values)
+    .set(parsed.values as Partial<typeof templatesTable.$inferInsert>)
     .where(and(eq(templatesTable.id, id), eq(templatesTable.orgId, orgId)))
     .returning();
   const certificateCount = await getTemplateCertificateCount(id);
