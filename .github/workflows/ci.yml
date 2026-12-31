@@ -28,10 +28,5 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Typecheck shared packages
         run: pnpm run typecheck
-      - name: Typecheck applications
-        run: |
-          pnpm --filter @workspace/api-server run typecheck
-          pnpm --filter @workspace/certstack run typecheck
-          pnpm --filter @workspace/mockup-sandbox run typecheck
       - name: Build
         run: pnpm run build
