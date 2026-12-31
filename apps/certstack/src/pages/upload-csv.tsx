@@ -75,6 +75,10 @@ export default function UploadCsv() {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
+        if (results.data.length > 10_000) {
+          toast({ title: "CSV exceeds the 10,000-row limit", variant: "destructive" });
+          return;
+        }
         const errs: string[] = [];
         const parsed: CsvRow[] = [];
 
