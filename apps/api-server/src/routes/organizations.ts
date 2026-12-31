@@ -55,7 +55,7 @@ router.post("/organizations/setup", async (req, res) => {
     name: parsed.values.name as string,
     email: parsed.values.email as string,
   }).returning();
-  return res.status(201).json(org);
+  return res.json(org);
 });
 
 router.get("/organizations/me", async (req, res) => {
