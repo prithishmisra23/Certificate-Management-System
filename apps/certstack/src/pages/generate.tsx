@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImagePlus, Mail } from "lucide-react";
+import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImagePlus, Mail, Download } from "lucide-react";
 import { Link } from "wouter";
 import Papa from "papaparse";
 import { DesignEditor } from "@/components/design-editor";
@@ -22,6 +22,7 @@ interface Created {
   eventName: string;
   issueDate: string;
   certificateUrl: string;
+  pdfUrl?: string;
 }
 
 interface Row {
@@ -450,6 +451,13 @@ export default function Generate() {
                       <ExternalLink className="h-3.5 w-3.5" /> Open
                     </a>
                   </Button>
+                  {c.pdfUrl && (
+                    <Button asChild size="sm" variant="outline" className="gap-1" data-testid="button-pdf">
+                      <a href={c.pdfUrl} target="_blank" rel="noopener noreferrer">
+                        <Download className="h-3.5 w-3.5" /> PDF
+                      </a>
+                    </Button>
+                  )}
                   <Button asChild size="sm" className="gap-1 bg-[#1a2b4c] text-white">
                     <a href={c.certificateUrl} target="_blank" rel="noopener noreferrer">
                       <Printer className="h-3.5 w-3.5" /> Print

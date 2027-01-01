@@ -2,7 +2,8 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { certificatesTable, organizationsTable, templatesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { renderCertificatePage, DEFAULT_TEMPLATE_HTML } from "../lib/certificateRender";
+import { buildCertificateHtml } from "../lib/certificatePage";
+import { renderCertificatePdf } from "../lib/certificatePdf";
 
 const router = Router();
 
@@ -54,15 +55,30 @@ router.get("/verify/:certificateId/certificate", async (req, res) => {
     return res.status(404).type("text/plain").send("Certificate not found");
   }
   const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, cert.orgId) });
-  const template = cert.templateId
-    ? await db.query.templatesTable.findFirst({ where: eq(templatesTable.id, cert.templateId) })
-    : null;
-  const html = renderCertificatePage(template?.templateHtml ?? DEFAULT_TEMPLATE_HTML, {
-    name: cert.recipientName, event: cert.eventName, date: cert.issueDate,
-    certId: cert.certificateId, org: org?.name ?? "", verifyUrl: cert.verificationUrl,
-  });
+  const html = await buildCertificateHtml(cert, org?.name ?? "");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   return res.send(html);
+});
+
+// The same certificate as a PDF (public, like the verify page).
+router.get("/verify/:certificateId/certificate.pdf", async (req, res) => {
+  const { certificateId } = req.params;
+  if (!certificateId || certificateId.length < 10) {
+    return res.status(404).json({ error: "Certificate not found" });
+  }
+  const cert = await db.query.certificatesTable.findFirst({ where: eq(certificatesTable.certificateId, certificateId) });
+  if (!cert || cert.revokedAt) return res.status(404).json({ error: "Certificate not found" });
+  const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, cert.orgId) });
+  try {
+    const html = await buildCertificateHtml(cert, org?.name ?? "");
+    const pdf = await renderCertificatePdf(html);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${cert.certificateId}.pdf"`);
+    return res.send(pdf);
+  } catch (error) {
+    req.log.error({ err: error }, "Certificate PDF failed");
+    return res.status(503).json({ error: "PDF rendering is unavailable; check the Chrome install (CHROME_PATH)" });
+  }
 });
 
 export default router;

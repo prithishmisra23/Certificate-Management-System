@@ -122,9 +122,9 @@ export default function Verify() {
                       className="flex-1 bg-[#1a2b4c] text-white gap-2"
                       data-testid="button-print-certificate"
                     >
-                      <a href={`/api/verify/${encodeURIComponent(data.certificateId)}/certificate`} target="_blank" rel="noopener noreferrer">
+                      <a href={`/api/verify/${encodeURIComponent(data.certificateId)}/certificate.pdf`} target="_blank" rel="noopener noreferrer">
                         <Download className="h-4 w-4" />
-                        Download / Print Certificate
+                        Download PDF
                       </a>
                     </Button>
                   )}

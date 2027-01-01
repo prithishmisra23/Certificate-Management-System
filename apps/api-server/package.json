@@ -21,7 +21,8 @@
     "nodemailer": "^8.0.7",
     "pino": "^9",
     "pino-http": "^10",
-    "uuid": "^14.0.0"
+    "uuid": "^14.0.0",
+    "puppeteer-core": "^24.0.0"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",

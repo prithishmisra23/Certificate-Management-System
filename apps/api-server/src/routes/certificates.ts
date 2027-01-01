@@ -4,7 +4,8 @@ import { db, organizationsTable, certificatesTable, emailLogsTable, templatesTab
 import { eq, and, ilike, inArray, sql, desc, isNull } from "drizzle-orm";
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
-import { renderCertificatePage, DEFAULT_TEMPLATE_HTML } from "../lib/certificateRender";
+import { buildCertificateHtml } from "../lib/certificatePage";
+import { renderCertificatePdf } from "../lib/certificatePdf";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -244,7 +245,11 @@ router.post("/certificates/generate", async (req, res) => {
   });
 
   return res.status(201).json({
-    created: inserted.map((c) => ({ ...c, certificateUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate` })),
+    created: inserted.map((c) => ({
+      ...c,
+      certificateUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate`,
+      pdfUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate.pdf`,
+    })),
     skipped: rows.length - inserted.length,
   });
 });
@@ -262,15 +267,34 @@ router.get("/certificates/:id/certificate", async (req, res) => {
   if (!cert) return res.status(404).json({ error: "Not found" });
   if (cert.revokedAt) return res.status(410).json({ error: "Certificate revoked" });
   const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
-  const template = cert.templateId
-    ? await db.query.templatesTable.findFirst({ where: eq(templatesTable.id, cert.templateId) })
-    : null;
-  const html = renderCertificatePage(template?.templateHtml ?? DEFAULT_TEMPLATE_HTML, {
-    name: cert.recipientName, event: cert.eventName, date: cert.issueDate,
-    certId: cert.certificateId, org: org?.name ?? "", verifyUrl: cert.verificationUrl,
-  });
+  const html = await buildCertificateHtml(cert, org?.name ?? "");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   return res.send(html);
+});
+
+// ---- the same certificate as a PDF, made on the server ----------------------
+
+router.get("/certificates/:id/certificate.pdf", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid certificate ID" });
+  const cert = await db.query.certificatesTable.findFirst({ where: and(eq(certificatesTable.id, id), eq(certificatesTable.orgId, orgId)) });
+  if (!cert) return res.status(404).json({ error: "Not found" });
+  if (cert.revokedAt) return res.status(410).json({ error: "Certificate revoked" });
+  const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
+  try {
+    const html = await buildCertificateHtml(cert, org?.name ?? "");
+    const pdf = await renderCertificatePdf(html);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${cert.certificateId}.pdf"`);
+    return res.send(pdf);
+  } catch (error) {
+    req.log.error({ err: error }, "Certificate PDF failed");
+    return res.status(503).json({ error: "PDF rendering is unavailable; check the Chrome install (CHROME_PATH)" });
+  }
 });
 
 export default router;
