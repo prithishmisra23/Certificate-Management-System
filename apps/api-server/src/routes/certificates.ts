@@ -238,6 +238,7 @@ router.post("/certificates/generate", async (req, res) => {
     id: certificatesTable.id,
     certificateId: certificatesTable.certificateId,
     recipientName: certificatesTable.recipientName,
+    recipientEmail: certificatesTable.recipientEmail,
     eventName: certificatesTable.eventName,
     issueDate: certificatesTable.issueDate,
   });

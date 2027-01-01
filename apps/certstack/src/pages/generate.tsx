@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useListTemplates, getListTemplatesQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -8,13 +9,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2 } from "lucide-react";
+import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImagePlus, Mail } from "lucide-react";
 import { Link } from "wouter";
+import Papa from "papaparse";
 
 interface Created {
   id: number;
   certificateId: string;
   recipientName: string;
+  recipientEmail?: string;
   eventName: string;
   issueDate: string;
   certificateUrl: string;
@@ -23,6 +26,8 @@ interface Created {
 interface Row {
   name: string;
   email?: string;
+  event?: string;
+  issueDate?: string;
 }
 
 function parseRows(text: string): Row[] {
@@ -38,25 +43,158 @@ function parseRows(text: string): Row[] {
     .filter((row) => row.name.length > 0);
 }
 
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+/** Work out which CSV column is the name, email, event and date. */
+function detectColumns(fields: string[]) {
+  const pick = (aliases: string[]) => fields.find((f) => aliases.includes(norm(f)));
+  return {
+    name: pick(["name", "fullname", "recipientname", "studentname", "participant", "participantname", "candidate"]),
+    email: pick(["email", "emailaddress", "mail", "recipientemail", "emailid"]),
+    event: pick(["event", "course", "eventname", "coursename", "program", "workshop", "eventtitle"]),
+    date: pick(["issuedate", "date", "issued", "dateissued", "issue"]),
+  };
+}
+
+function isValidDate(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(new Date(`${value}T00:00:00.000Z`).valueOf()) &&
+    new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+}
+
+/** Shrink an uploaded design to a data URL small enough to live inside the template HTML. */
+function designToDataUrl(file: File, maxWidth = 1400): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { reject(new Error("Canvas not available")); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read that image")); };
+    img.src = url;
+  });
+}
+
+/** Template HTML for an uploaded design: the image as background, placeholders on top. */
+function designTemplateHtml(dataUrl: string): string {
+  return `<div style="position:relative;width:1000px;height:700px;background:#fff;overflow:hidden;font-family:Georgia,serif;">
+  <img src="${dataUrl}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">
+  <div style="position:absolute;top:44%;left:70px;right:70px;text-align:center;font-size:46px;font-weight:700;color:#1a2b4c;">{{name}}</div>
+  <div style="position:absolute;top:58%;left:70px;right:70px;text-align:center;font-size:26px;color:#1a2b4c;">{{event}}</div>
+  <div style="position:absolute;bottom:34px;left:70px;right:70px;text-align:center;font-size:13px;color:#475569;">Issued on {{date}} &bull; Certificate ID: {{certId}}</div>
+</div>`;
+}
+
 export default function Generate() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { data: templates } = useListTemplates({ query: { queryKey: getListTemplatesQueryKey() } });
+
+  const [mode, setMode] = useState<"type" | "csv">("type");
   const [templateId, setTemplateId] = useState<string>("");
   const [eventName, setEventName] = useState("");
   const [issueDate, setIssueDate] = useState(new Date().toISOString().slice(0, 10));
   const [names, setNames] = useState("");
+  const [csvRows, setCsvRows] = useState<Row[]>([]);
+  const [csvFields, setCsvFields] = useState<string[]>([]);
+  const [csvError, setCsvError] = useState("");
+  const [csvFileName, setCsvFileName] = useState("");
+  const [sendEmails, setSendEmails] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [designBusy, setDesignBusy] = useState(false);
   const [created, setCreated] = useState<Created[]>([]);
   const [skipped, setSkipped] = useState(0);
+  const [emailResult, setEmailResult] = useState<{ sent: number; failed: number } | null>(null);
 
-  const rows = useMemo(() => parseRows(names), [names]);
+  const typedRows = useMemo(() => parseRows(names), [names]);
+  const rows = mode === "csv" ? csvRows : typedRows;
 
-  async function generate() {
-    if (rows.length === 0) {
-      toast({ title: "Add at least one name", variant: "destructive" });
+  async function onCsvFile(file: File) {
+    setCsvError("");
+    setCsvFileName(file.name);
+    if (!file.name.toLowerCase().endsWith(".csv") && file.type !== "text/csv") {
+      setCsvError("That is not a CSV file.");
       return;
     }
+    if (file.size > 5 * 1024 * 1024) { setCsvError("CSV is larger than 5 MB."); return; }
+    Papa.parse<Record<string, string>>(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        const fields = (results.meta.fields || []).filter(Boolean);
+        setCsvFields(fields);
+        const cols = detectColumns(fields);
+        if (!cols.name) {
+          setCsvRows([]);
+          setCsvError(`No "name" column found. Columns seen: ${fields.join(", ") || "(none)"}. Rename one to "name" and try again.`);
+          return;
+        }
+        const parsed: Row[] = [];
+        results.data.forEach((row) => {
+          const name = (row[cols.name!] || "").trim();
+          if (!name) return;
+          const email = cols.email ? (row[cols.email] || "").trim() : "";
+          const event = cols.event ? (row[cols.event] || "").trim() : "";
+          const date = cols.date ? (row[cols.date] || "").trim() : "";
+          parsed.push({
+            name: name.slice(0, 200),
+            email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined,
+            event: event || undefined,
+            issueDate: isValidDate(date) ? date : undefined,
+          });
+        });
+        if (parsed.length === 0) { setCsvError("No rows with a name found in that CSV."); return; }
+        if (parsed.length > 1000) { setCsvError("That CSV has more than 1000 rows — split it."); return; }
+        setCsvRows(parsed);
+        toast({ title: `${parsed.length} recipients read from CSV` });
+      },
+      error: () => setCsvError("Could not parse that CSV."),
+    });
+  }
+
+  async function onDesignFile(file: File) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      toast({ title: "Upload a PNG, JPG or WEBP design", variant: "destructive" });
+      return;
+    }
+    setDesignBusy(true);
+    try {
+      const dataUrl = await designToDataUrl(file);
+      const res = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: (file.name.replace(/\.[^.]+$/, "") || "Uploaded design").slice(0, 120),
+          description: "Design uploaded from the Generate page",
+          templateHtml: designTemplateHtml(dataUrl),
+          primaryColor: "#1a2b4c",
+          fontFamily: "Georgia, serif",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) { toast({ title: data?.error || "Could not save the design", variant: "destructive" }); return; }
+      await queryClient.invalidateQueries({ queryKey: getListTemplatesQueryKey() });
+      setTemplateId(String(data.id));
+      toast({ title: "Design added and selected" });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : "Could not read that design", variant: "destructive" });
+    } finally {
+      setDesignBusy(false);
+    }
+  }
+
+  async function generate() {
+    if (rows.length === 0) { toast({ title: "Add at least one name", variant: "destructive" }); return; }
     setBusy(true);
+    setEmailResult(null);
     try {
       const res = await fetch("/api/certificates/generate", {
         method: "POST",
@@ -69,13 +207,34 @@ export default function Generate() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        toast({ title: data?.error || "Could not generate certificates", variant: "destructive" });
-        return;
-      }
-      setCreated(data.created || []);
+      if (!res.ok) { toast({ title: data?.error || "Could not generate certificates", variant: "destructive" }); return; }
+      const made: Created[] = data.created || [];
+      setCreated(made);
       setSkipped(data.skipped || 0);
-      toast({ title: `${(data.created || []).length} certificate(s) generated` });
+      toast({ title: `${made.length} certificate(s) generated` });
+
+      if (sendEmails) {
+        const ids = made.filter((c) => c.recipientEmail).map((c) => c.id);
+        if (ids.length === 0) {
+          toast({ title: "No recipient has an email address — nothing to send", variant: "destructive" });
+          return;
+        }
+        let sent = 0;
+        let failed = 0;
+        for (let offset = 0; offset < ids.length; offset += 500) {
+          const batch = ids.slice(offset, offset + 500);
+          const mailRes = await fetch("/api/certificates/send-bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ certificateIds: batch }),
+          });
+          const mailData = await mailRes.json().catch(() => ({}));
+          if (mailRes.ok) { sent += mailData.sent || 0; failed += mailData.failed || 0; }
+          else failed += batch.length;
+        }
+        setEmailResult({ sent, failed });
+        toast({ title: `${sent} email(s) sent${failed ? `, ${failed} failed` : ""}` });
+      }
     } catch {
       toast({ title: "Could not reach the server", variant: "destructive" });
     } finally {
@@ -85,10 +244,7 @@ export default function Generate() {
 
   function printAll() {
     const win = window.open("", "_blank");
-    if (!win) {
-      toast({ title: "Allow pop-ups to print all certificates", variant: "destructive" });
-      return;
-    }
+    if (!win) { toast({ title: "Allow pop-ups to print all certificates", variant: "destructive" }); return; }
     const frames = created
       .map((c) => `<iframe src="${c.certificateUrl}" style="width:100%;height:100vh;border:0"></iframe>`)
       .join("");
@@ -103,19 +259,19 @@ export default function Generate() {
       <div>
         <h1 className="text-2xl font-bold text-[#1a2b4c]">Generate certificates</h1>
         <p className="text-muted-foreground mt-1">
-          Type the names (one per line), pick a design and generate — download or print them right away.
+          Put the names in (type them or upload a CSV), pick or upload a design, and get the certificates right away — email them too if you want.
         </p>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><FileText className="h-5 w-5" /> Certificate design</CardTitle>
-          <CardDescription>Pick the template the certificates will use.</CardDescription>
+          <CardDescription>Pick a saved template, or upload your own design image — placeholders are added for you.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {templates && templates.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No templates yet. <Link to="/templates" className="text-[#1d4ed8] underline">Create a design</Link> first.
+              No templates yet. <Link to="/templates" className="text-[#1d4ed8] underline">Create a design</Link> or upload one below.
             </p>
           ) : (
             <Select value={templateId} onValueChange={setTemplateId}>
@@ -127,6 +283,23 @@ export default function Generate() {
               </SelectContent>
             </Select>
           )}
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="inline-flex">
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                data-testid="input-design-upload"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) onDesignFile(f); e.target.value = ""; }}
+              />
+              <Button asChild variant="outline" className="gap-2" disabled={designBusy}>
+                <span><ImagePlus className="h-4 w-4" /> {designBusy ? "Uploading design…" : "Upload design image"}</span>
+              </Button>
+            </label>
+            <span className="text-xs text-muted-foreground">PNG / JPG / WEBP — name, event, date and ID placeholders are placed on it; edit them in Templates.</span>
+          </div>
+
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="event-name">Event / course name</Label>
@@ -141,22 +314,88 @@ export default function Generate() {
       </Card>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center gap-2 space-y-0">
           <CardTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5" /> Recipients</CardTitle>
-          <CardDescription>
-            One person per line: <code className="bg-muted px-1 rounded">Name</code> or{" "}
-            <code className="bg-muted px-1 rounded">Name, email</code> — email is optional.
-          </CardDescription>
+          <div className="ml-auto flex gap-2">
+            <Button size="sm" variant={mode === "type" ? "default" : "outline"} onClick={() => setMode("type")} data-testid="tab-type">Type names</Button>
+            <Button size="sm" variant={mode === "csv" ? "default" : "outline"} onClick={() => setMode("csv")} data-testid="tab-csv" className="gap-1">
+              <Upload className="h-3.5 w-3.5" /> Upload CSV
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Textarea
-            id="recipients"
-            rows={8}
-            value={names}
-            onChange={(e) => setNames(e.target.value)}
-            placeholder={"Aarav Sharma, aarav@example.com\nDiya Patel\ngroup leader"}
-            data-testid="input-recipients"
-          />
+          {mode === "type" ? (
+            <>
+              <p className="text-sm text-muted-foreground">
+                One person per line: <code className="bg-muted px-1 rounded">Name</code> or <code className="bg-muted px-1 rounded">Name, email</code> — email is optional.
+              </p>
+              <Textarea
+                id="recipients"
+                rows={8}
+                value={names}
+                onChange={(e) => setNames(e.target.value)}
+                placeholder={"Aarav Sharma, aarav@example.com\nDiya Patel\nRohan Verma"}
+                data-testid="input-recipients"
+              />
+            </>
+          ) : (
+            <>
+              <div
+                className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center cursor-pointer hover:border-[#1a2b4c] hover:bg-slate-50 transition-colors"
+                onClick={() => (document.getElementById("csv-file") as HTMLInputElement | null)?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) onCsvFile(f); }}
+              >
+                <Upload className="h-8 w-8 text-gray-300 mx-auto mb-2" />
+                <p className="font-medium text-gray-700">Drop a CSV here or click to choose a file</p>
+                <p className="text-xs text-gray-400 mt-1">Columns are detected automatically: name, email, event, issueDate (any order)</p>
+                <input id="csv-file" type="file" accept=".csv,text/csv" className="hidden" data-testid="input-csv-file"
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) onCsvFile(f); e.target.value = ""; }} />
+              </div>
+              {csvFileName && (
+                <div className="text-sm text-muted-foreground flex items-center gap-2 flex-wrap">
+                  <FileText className="h-4 w-4" /> {csvFileName}
+                  {csvFields.length > 0 && <Badge variant="secondary">columns: {csvFields.join(", ")}</Badge>}
+                </div>
+              )}
+              {csvError && <p className="text-sm text-red-600">{csvError}</p>}
+              {csvRows.length > 0 && (
+                <div className="rounded-lg border border-gray-100 overflow-hidden max-h-56 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-gray-50 sticky top-0">
+                      <tr>
+                        <th className="px-3 py-2 text-left text-gray-600 font-semibold">#</th>
+                        <th className="px-3 py-2 text-left text-gray-600 font-semibold">Name</th>
+                        <th className="px-3 py-2 text-left text-gray-600 font-semibold">Email</th>
+                        <th className="px-3 py-2 text-left text-gray-600 font-semibold">Event</th>
+                        <th className="px-3 py-2 text-left text-gray-600 font-semibold">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {csvRows.slice(0, 50).map((r, i) => (
+                        <tr key={i} className="border-t border-gray-100">
+                          <td className="px-3 py-1.5 text-gray-400">{i + 1}</td>
+                          <td className="px-3 py-1.5 font-medium">{r.name}</td>
+                          <td className="px-3 py-1.5 text-gray-500">{r.email || "—"}</td>
+                          <td className="px-3 py-1.5 text-gray-500">{r.event || "—"}</td>
+                          <td className="px-3 py-1.5 text-gray-500">{r.issueDate || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+
+          <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <input type="checkbox" className="mt-1" checked={sendEmails} onChange={(e) => setSendEmails(e.target.checked)} data-testid="check-send-emails" />
+            <span>
+              <span className="font-medium flex items-center gap-1"><Mail className="h-3.5 w-3.5" /> Email the certificates after generating</span>
+              <span className="text-muted-foreground">Goes to every recipient who has an email address (needs SMTP set up in the server).</span>
+            </span>
+          </label>
+
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <Badge variant="secondary">{rows.length} recipient{rows.length === 1 ? "" : "s"}</Badge>
             <Button onClick={generate} disabled={busy || rows.length === 0} className="bg-[#1a2b4c] text-white" data-testid="button-generate">
@@ -171,7 +410,10 @@ export default function Generate() {
           <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
             <div>
               <CardTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-600" /> {created.length} generated</CardTitle>
-              <CardDescription>{skipped > 0 ? `${skipped} row(s) skipped (missing name or bad email).` : "Ready to download."}</CardDescription>
+              <CardDescription>
+                {skipped > 0 ? `${skipped} row(s) skipped (missing name or bad email). ` : ""}
+                {emailResult ? `${emailResult.sent} emailed${emailResult.failed ? `, ${emailResult.failed} failed` : ""}.` : "Ready to download."}
+              </CardDescription>
             </div>
             <Button variant="outline" onClick={printAll} className="gap-2" data-testid="button-print-all">
               <Printer className="h-4 w-4" /> Print / Save all as PDF
