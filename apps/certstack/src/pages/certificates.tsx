@@ -26,6 +26,7 @@ import {
   XCircle,
   Upload,
   SendHorizontal,
+  Download,
 } from "lucide-react";
 import { format } from "date-fns";
 import { useLocation } from "wouter";
@@ -117,6 +118,12 @@ export default function Certificates() {
               Send {selectedIds.length} Email{selectedIds.length !== 1 ? "s" : ""}
             </Button>
           )}
+          <Button asChild variant="outline" className="gap-2" data-testid="button-export-zip">
+            <a href={`/api/certificates/export/zip${search ? `?search=${encodeURIComponent(search)}` : ""}`} target="_blank" rel="noopener noreferrer">
+              <Download className="h-4 w-4" />
+              Download all (ZIP)
+            </a>
+          </Button>
           <Button
             variant="outline"
             onClick={() => setLocation("/certificates/upload")}

@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import { buildCertificateHtml } from "../lib/certificatePage";
 import { renderCertificatePdf } from "../lib/certificatePdf";
+import archiver from "archiver";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -66,6 +67,67 @@ router.get("/certificates", async (req, res) => {
   const [countResult] = await db.select({ count: sql<number>`count(*)::int` }).from(certificatesTable).where(whereConditions);
   const certs = await db.query.certificatesTable.findMany({ where: whereConditions, limit, offset: (page - 1) * limit, orderBy: [desc(certificatesTable.createdAt)] });
   return res.json({ data: certs.map((c) => ({ ...c, organizationName: org?.name ?? "" })), total: countResult.count, page, limit });
+});
+
+// ---- every certificate as a PDF inside one zip -----------------------------
+
+function fileSlug(name: string): string {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "certificate";
+}
+
+router.get("/certificates/export/zip", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+
+  const MAX = 200;
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 120) : "";
+  const templateId = req.query.templateId ? Number.parseInt(String(req.query.templateId), 10) : undefined;
+  const ids = typeof req.query.ids === "string" && req.query.ids.trim()
+    ? req.query.ids.split(",").map((x) => Number.parseInt(x, 10)).filter((n) => Number.isInteger(n)).slice(0, MAX)
+    : undefined;
+
+  let where = eq(certificatesTable.orgId, orgId);
+  if (search) where = and(where, ilike(certificatesTable.recipientName, `%${search}%`)) as typeof where;
+  if (templateId && Number.isInteger(templateId)) where = and(where, eq(certificatesTable.templateId, templateId)) as typeof where;
+  if (ids && ids.length) where = and(where, inArray(certificatesTable.id, ids)) as typeof where;
+
+  const certs = await db.query.certificatesTable.findMany({ where, limit: MAX + 1, orderBy: [desc(certificatesTable.createdAt)] });
+  const live = certs.filter((c) => !c.revokedAt);
+  if (live.length === 0) return res.status(404).json({ error: "No certificates to export" });
+  if (live.length > MAX) {
+    return res.status(400).json({ error: `Too many certificates (${live.length}) — export at most ${MAX} at a time; use search or a template filter` });
+  }
+
+  const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
+
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", 'attachment; filename="certificates.zip"');
+
+  const archive = archiver("zip", { zlib: { level: 6 } });
+  archive.on("warning", (err) => req.log.warn({ err }, "certificate zip warning"));
+  archive.on("error", (err) => {
+    req.log.error({ err }, "certificate zip error");
+    if (!res.headersSent) res.status(500).json({ error: "Could not build the zip" });
+    else res.end();
+  });
+  archive.pipe(res);
+
+  try {
+    for (const cert of live) {
+      const html = await buildCertificateHtml(cert, org?.name ?? "");
+      const pdf = await renderCertificatePdf(html);
+      archive.append(pdf, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.pdf` });
+    }
+    await archive.finalize();
+  } catch (error) {
+    req.log.error({ err: error }, "Certificate zip failed");
+    archive.abort();
+    if (!res.headersSent) res.status(503).json({ error: "PDF rendering is unavailable; check the Chrome install (CHROME_PATH)" });
+    else res.end();
+  }
+  return;
 });
 
 router.post("/certificates/upload-csv", async (req, res) => {

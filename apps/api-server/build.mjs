@@ -51,6 +51,7 @@ async function buildAll() {
       "mongodb-client-encryption",
       "nodemailer",
       "puppeteer-core",
+      "archiver",
       "handlebars",
       "knex",
       "typeorm",

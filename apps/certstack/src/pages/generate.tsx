@@ -434,9 +434,16 @@ export default function Generate() {
                 {emailResult ? `${emailResult.sent} emailed${emailResult.failed ? `, ${emailResult.failed} failed` : ""}.` : "Ready to download."}
               </CardDescription>
             </div>
-            <Button variant="outline" onClick={printAll} className="gap-2" data-testid="button-print-all">
-              <Printer className="h-4 w-4" /> Print / Save all as PDF
-            </Button>
+            <div className="flex gap-2 flex-wrap">
+              <Button asChild variant="outline" className="gap-2" data-testid="button-download-zip">
+                <a href={`/api/certificates/export/zip?ids=${created.map((c) => c.id).join(",")}`} target="_blank" rel="noopener noreferrer">
+                  <Download className="h-4 w-4" /> Download all (ZIP)
+                </a>
+              </Button>
+              <Button variant="outline" onClick={printAll} className="gap-2" data-testid="button-print-all">
+                <Printer className="h-4 w-4" /> Print / Save all as PDF
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-2">
             {created.map((c) => (
