@@ -7,6 +7,9 @@ import nodemailer from "nodemailer";
 import { buildCertificateHtml } from "../lib/certificatePage";
 import { renderCertificatePdf } from "../lib/certificatePdf";
 import archiver from "archiver";
+import fs from "node:fs";
+import { exportJobsTable } from "@workspace/db";
+import { runExportJob, exportFilePath, type ExportFilters } from "../lib/exportJob";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -127,6 +130,69 @@ router.get("/certificates/export/zip", async (req, res) => {
     if (!res.headersSent) res.status(503).json({ error: "PDF rendering is unavailable; check the Chrome install (CHROME_PATH)" });
     else res.end();
   }
+  return;
+});
+
+// ---- background export jobs (more than 200 certificates) -------------------
+
+function readExportFilters(body: Record<string, unknown> | undefined): ExportFilters {
+  const filters: ExportFilters = {};
+  const b = body ?? {};
+  if (typeof b.search === "string" && b.search.trim()) filters.search = b.search.trim().slice(0, 120);
+  if (b.templateId != null && b.templateId !== "") {
+    const t = Number(b.templateId);
+    if (Number.isInteger(t) && t > 0) filters.templateId = t;
+  }
+  if (Array.isArray(b.ids)) {
+    filters.ids = b.ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 20_000);
+  }
+  return filters;
+}
+
+router.post("/certificates/export/jobs", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+
+  const filters = readExportFilters(req.body);
+  const [job] = await db.insert(exportJobsTable).values({ orgId, status: "pending", filters }).returning();
+  // start the work in the background; the request returns at once
+  void runExportJob(job.id, orgId, filters).catch((err) => req.log.error({ err, jobId: job.id }, "Export job crashed"));
+  return res.status(202).json({ id: job.id, status: job.status, total: 0, done: 0 });
+});
+
+router.get("/certificates/export/jobs/:id", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid job ID" });
+  const job = await db.query.exportJobsTable.findFirst({ where: and(eq(exportJobsTable.id, id), eq(exportJobsTable.orgId, orgId)) });
+  if (!job) return res.status(404).json({ error: "Job not found" });
+  return res.json({
+    id: job.id, status: job.status, total: job.total, done: job.done, error: job.error,
+    sizeBytes: job.sizeBytes, createdAt: job.createdAt, finishedAt: job.finishedAt,
+    downloadUrl: job.status === "done" ? `/api/certificates/export/jobs/${job.id}/download` : null,
+  });
+});
+
+router.get("/certificates/export/jobs/:id/download", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid job ID" });
+  const job = await db.query.exportJobsTable.findFirst({ where: and(eq(exportJobsTable.id, id), eq(exportJobsTable.orgId, orgId)) });
+  if (!job) return res.status(404).json({ error: "Job not found" });
+  if (job.status !== "done") return res.status(409).json({ error: "Export is not ready yet" });
+  const filePath = exportFilePath(job.id);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: "Export file is gone; run the export again" });
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="${job.fileName ?? `certificates-${job.id}.zip`}"`);
+  fs.createReadStream(filePath).pipe(res);
   return;
 });
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useListCertificates,
   useDeleteCertificate,
@@ -47,6 +47,7 @@ export default function Certificates() {
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [exportJob, setExportJob] = useState<{ id: number; status: string; done: number; total: number } | null>(null);
 
   const params = { page, limit: 20, ...(search ? { search } : {}) };
   const { data, isLoading } = useListCertificates(params, {
@@ -89,6 +90,54 @@ export default function Certificates() {
     setPage(1);
   }
 
+  // Small exports go straight to /certificates/export/zip. More than 200 runs as
+  // a background job on the server and we poll until the ZIP is ready.
+  async function startExport() {
+    const total = data?.total ?? 0;
+    if (total <= 200) {
+      window.open(`/api/certificates/export/zip${search ? `?search=${encodeURIComponent(search)}` : ""}`, "_blank");
+      return;
+    }
+    try {
+      const res = await fetch("/api/certificates/export/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ search: search || undefined }),
+      });
+      const job = await res.json();
+      if (!res.ok) {
+        toast({ title: job?.error || "Could not start the export", variant: "destructive" });
+        return;
+      }
+      setExportJob({ id: job.id, status: job.status, done: 0, total });
+      toast({ title: `Export started for ${total} certificates — you can keep working` });
+    } catch {
+      toast({ title: "Could not reach the server", variant: "destructive" });
+    }
+  }
+
+  useEffect(() => {
+    if (!exportJob || exportJob.status === "done" || exportJob.status === "failed") return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/certificates/export/jobs/${exportJob.id}`);
+        if (!res.ok) return;
+        const job = await res.json();
+        setExportJob({ id: job.id, status: job.status, done: job.done, total: job.total });
+        if (job.status === "done") {
+          window.open(`/api/certificates/export/jobs/${job.id}/download`, "_blank");
+          toast({ title: "ZIP is ready" });
+        }
+        if (job.status === "failed") {
+          toast({ title: job.error || "Export failed", variant: "destructive" });
+        }
+      } catch {
+        /* try again next tick */
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [exportJob?.id, exportJob?.status]);
+
   function toggleSelect(id: number) {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -118,11 +167,17 @@ export default function Certificates() {
               Send {selectedIds.length} Email{selectedIds.length !== 1 ? "s" : ""}
             </Button>
           )}
-          <Button asChild variant="outline" className="gap-2" data-testid="button-export-zip">
-            <a href={`/api/certificates/export/zip${search ? `?search=${encodeURIComponent(search)}` : ""}`} target="_blank" rel="noopener noreferrer">
-              <Download className="h-4 w-4" />
-              Download all (ZIP)
-            </a>
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={startExport}
+            disabled={exportJob != null && exportJob.status !== "done" && exportJob.status !== "failed"}
+            data-testid="button-export-zip"
+          >
+            <Download className="h-4 w-4" />
+            {exportJob && exportJob.status !== "done" && exportJob.status !== "failed"
+              ? `Preparing ZIP… ${exportJob.done}/${exportJob.total || "?"}`
+              : "Download all (ZIP)"}
           </Button>
           <Button
             variant="outline"
