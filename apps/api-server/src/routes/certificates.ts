@@ -5,7 +5,7 @@ import { eq, and, ilike, inArray, sql, desc, isNull } from "drizzle-orm";
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import { buildCertificateHtml } from "../lib/certificatePage";
-import { renderCertificatePdf } from "../lib/certificatePdf";
+import { renderCertificatePdf, renderCertificatePng } from "../lib/certificatePdf";
 import archiver from "archiver";
 import fs from "node:fs";
 import { exportJobsTable } from "@workspace/db";
@@ -85,6 +85,7 @@ router.get("/certificates/export/zip", async (req, res) => {
   if (!orgId) return res.status(404).json({ error: "Organization not found" });
 
   const MAX = 200;
+  const format = req.query.format === "png" ? "png" : "pdf";
   const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 120) : "";
   const templateId = req.query.templateId ? Number.parseInt(String(req.query.templateId), 10) : undefined;
   const ids = typeof req.query.ids === "string" && req.query.ids.trim()
@@ -120,8 +121,8 @@ router.get("/certificates/export/zip", async (req, res) => {
   try {
     for (const cert of live) {
       const html = await buildCertificateHtml(cert, org?.name ?? "");
-      const pdf = await renderCertificatePdf(html);
-      archive.append(pdf, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.pdf` });
+      const file = format === "png" ? await renderCertificatePng(html) : await renderCertificatePdf(html);
+      archive.append(file, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.${format}` });
     }
     await archive.finalize();
   } catch (error) {
@@ -131,6 +132,29 @@ router.get("/certificates/export/zip", async (req, res) => {
     else res.end();
   }
   return;
+});
+
+router.get("/certificates/:id/certificate.png", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid certificate ID" });
+  const cert = await db.query.certificatesTable.findFirst({ where: and(eq(certificatesTable.id, id), eq(certificatesTable.orgId, orgId)) });
+  if (!cert) return res.status(404).json({ error: "Not found" });
+  if (cert.revokedAt) return res.status(410).json({ error: "Certificate revoked" });
+  const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
+  try {
+    const html = await buildCertificateHtml(cert, org?.name ?? "");
+    const png = await renderCertificatePng(html);
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Content-Disposition", `attachment; filename="${cert.certificateId}.png"`);
+    return res.send(png);
+  } catch (error) {
+    req.log.error({ err: error }, "Certificate PNG failed");
+    return res.status(503).json({ error: "Image rendering is unavailable; check the Chrome install (CHROME_PATH)" });
+  }
 });
 
 // ---- background export jobs (more than 200 certificates) -------------------
@@ -146,6 +170,7 @@ function readExportFilters(body: Record<string, unknown> | undefined): ExportFil
   if (Array.isArray(b.ids)) {
     filters.ids = b.ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 20_000);
   }
+  if (b.format === "png") filters.format = "png";
   return filters;
 }
 
@@ -377,6 +402,7 @@ router.post("/certificates/generate", async (req, res) => {
       ...c,
       certificateUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate`,
       pdfUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate.pdf`,
+      pngUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate.png`,
     })),
     skipped: rows.length - inserted.length,
   });

@@ -59,6 +59,22 @@ export async function renderCertificatePdf(html: string): Promise<Buffer> {
   }
 }
 
+/** The certificate as a PNG image (the .sheet part only, 2x resolution). */
+export async function renderCertificatePng(html: string): Promise<Buffer> {
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  try {
+    await page.setViewport({ width: 1000, height: 800, deviceScaleFactor: 2 });
+    await page.setContent(html, { waitUntil: "load" });
+    await page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()");
+    const sheet = await page.$(".sheet");
+    const shot = sheet ? await sheet.screenshot({ type: "png" }) : await page.screenshot({ type: "png" });
+    return Buffer.from(shot);
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
 export async function closePdfBrowser(): Promise<void> {
   if (!browserPromise) return;
   const pending = browserPromise;

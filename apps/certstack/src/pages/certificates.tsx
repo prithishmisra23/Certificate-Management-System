@@ -27,6 +27,7 @@ import {
   Upload,
   SendHorizontal,
   Download,
+  ImagePlus,
 } from "lucide-react";
 import { format } from "date-fns";
 import { useLocation } from "wouter";
@@ -92,17 +93,20 @@ export default function Certificates() {
 
   // Small exports go straight to /certificates/export/zip. More than 200 runs as
   // a background job on the server and we poll until the ZIP is ready.
-  async function startExport() {
+  async function startExport(format: "pdf" | "png" = "pdf") {
     const total = data?.total ?? 0;
     if (total <= 200) {
-      window.open(`/api/certificates/export/zip${search ? `?search=${encodeURIComponent(search)}` : ""}`, "_blank");
+      const params = new URLSearchParams();
+      if (search) params.set("search", search);
+      if (format === "png") params.set("format", "png");
+      window.open(`/api/certificates/export/zip${params.toString() ? `?${params}` : ""}`, "_blank");
       return;
     }
     try {
       const res = await fetch("/api/certificates/export/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ search: search || undefined }),
+        body: JSON.stringify({ search: search || undefined, format }),
       });
       const job = await res.json();
       if (!res.ok) {
@@ -170,7 +174,7 @@ export default function Certificates() {
           <Button
             variant="outline"
             className="gap-2"
-            onClick={startExport}
+            onClick={() => startExport("pdf")}
             disabled={exportJob != null && exportJob.status !== "done" && exportJob.status !== "failed"}
             data-testid="button-export-zip"
           >
@@ -178,6 +182,16 @@ export default function Certificates() {
             {exportJob && exportJob.status !== "done" && exportJob.status !== "failed"
               ? `Preparing ZIP… ${exportJob.done}/${exportJob.total || "?"}`
               : "Download all (ZIP)"}
+          </Button>
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={() => startExport("png")}
+            disabled={exportJob != null && exportJob.status !== "done" && exportJob.status !== "failed"}
+            data-testid="button-export-photos"
+          >
+            <ImagePlus className="h-4 w-4" />
+            Photos (ZIP)
           </Button>
           <Button
             variant="outline"

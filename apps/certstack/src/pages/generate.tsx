@@ -23,6 +23,7 @@ interface Created {
   issueDate: string;
   certificateUrl: string;
   pdfUrl?: string;
+  pngUrl?: string;
 }
 
 interface Row {
@@ -437,7 +438,12 @@ export default function Generate() {
             <div className="flex gap-2 flex-wrap">
               <Button asChild variant="outline" className="gap-2" data-testid="button-download-zip">
                 <a href={`/api/certificates/export/zip?ids=${created.map((c) => c.id).join(",")}`} target="_blank" rel="noopener noreferrer">
-                  <Download className="h-4 w-4" /> Download all (ZIP)
+                  <Download className="h-4 w-4" /> PDF ZIP
+                </a>
+              </Button>
+              <Button asChild variant="outline" className="gap-2" data-testid="button-download-photos">
+                <a href={`/api/certificates/export/zip?format=png&ids=${created.map((c) => c.id).join(",")}`} target="_blank" rel="noopener noreferrer">
+                  <ImagePlus className="h-4 w-4" /> Photo folder (ZIP)
                 </a>
               </Button>
               <Button variant="outline" onClick={printAll} className="gap-2" data-testid="button-print-all">
@@ -462,6 +468,13 @@ export default function Generate() {
                     <Button asChild size="sm" variant="outline" className="gap-1" data-testid="button-pdf">
                       <a href={c.pdfUrl} target="_blank" rel="noopener noreferrer">
                         <Download className="h-3.5 w-3.5" /> PDF
+                      </a>
+                    </Button>
+                  )}
+                  {c.pngUrl && (
+                    <Button asChild size="sm" variant="outline" className="gap-1" data-testid="button-png">
+                      <a href={c.pngUrl} target="_blank" rel="noopener noreferrer">
+                        <ImagePlus className="h-3.5 w-3.5" /> PNG
                       </a>
                     </Button>
                   )}

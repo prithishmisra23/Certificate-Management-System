@@ -7,12 +7,13 @@ import archiver from "archiver";
 import { and, desc, eq, ilike, inArray, isNull } from "drizzle-orm";
 import { db, certificatesTable, exportJobsTable, organizationsTable } from "@workspace/db";
 import { buildCertificateHtml } from "./certificatePage";
-import { renderCertificatePdf } from "./certificatePdf";
+import { renderCertificatePdf, renderCertificatePng } from "./certificatePdf";
 
 export interface ExportFilters {
   search?: string;
   templateId?: number;
   ids?: number[];
+  format?: "pdf" | "png";
 }
 
 export const MAX_EXPORT = 20_000;
@@ -63,11 +64,12 @@ export async function runExportJob(jobId: number, orgId: number, filters: Export
     const archive = archiver("zip", { zlib: { level: 6 } });
     archive.pipe(output);
 
+    const format = filters.format === "png" ? "png" : "pdf";
     let done = 0;
     for (const cert of certs) {
       const html = await buildCertificateHtml(cert, org?.name ?? "");
-      const pdf = await renderCertificatePdf(html);
-      archive.append(pdf, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.pdf` });
+      const file = format === "png" ? await renderCertificatePng(html) : await renderCertificatePdf(html);
+      archive.append(file, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.${format}` });
       done++;
       if (done % 5 === 0) {
         await db.update(exportJobsTable).set({ done }).where(eq(exportJobsTable.id, jobId));
