@@ -52,6 +52,7 @@ async function buildAll() {
       "nodemailer",
       "puppeteer-core",
       "archiver",
+      "qrcode",
       "handlebars",
       "knex",
       "typeorm",

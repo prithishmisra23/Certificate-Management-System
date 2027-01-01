@@ -9,6 +9,7 @@ export interface CertificateRenderData {
   org: string;
   verifyUrl: string;
   linkedInUrl?: string;
+  qrDataUrl?: string;
 }
 
 export function escapeHtml(value: string): string {
@@ -33,17 +34,35 @@ export function fillTemplate(templateHtml: string, data: CertificateRenderData):
     certId: escapeHtml(data.certId),
     org: escapeHtml(data.org),
     verifyUrl: escapeHtml(data.verifyUrl),
+    qr: data.qrDataUrl
+      ? `<img src="${escapeHtml(data.qrDataUrl)}" alt="Verification QR code" style="width:110px;height:110px;display:inline-block;">`
+      : "",
   };
   return String(templateHtml || "").replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) =>
     Object.prototype.hasOwnProperty.call(map, key) ? map[key] : match,
   );
 }
 
+/** The QR block printed on the certificate corner (links to the verification page). */
+function qrBlock(data: CertificateRenderData): string {
+  if (!data.qrDataUrl) return "";
+  return `<div style="position:absolute;right:24px;bottom:24px;text-align:center;font:10px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#475569;">
+    <img src="${escapeHtml(data.qrDataUrl)}" alt="Verification QR code" style="width:96px;height:96px;display:block;margin:0 auto 2px;">
+    <span>Scan to verify</span>
+  </div>`;
+}
+
 /** A full, printable HTML document around the certificate body. */
 export function renderCertificatePage(templateHtml: string, data: CertificateRenderData): string {
-  const body = fillTemplate(templateHtml || DEFAULT_TEMPLATE_HTML, data);
+  const tpl = templateHtml || DEFAULT_TEMPLATE_HTML;
+  const templateHasQr = /\{\{\s*qr\s*\}\}/.test(tpl);
+  const body = fillTemplate(tpl, data);
+  const qr = templateHasQr ? "" : qrBlock(data);
   const isFullDocument = /<html[\s>]/i.test(body);
-  if (isFullDocument) return body;
+  if (isFullDocument) {
+    if (!qr) return body;
+    return /<\/body>/i.test(body) ? body.replace(/<\/body>/i, `${qr}</body>`) : body + qr;
+  }
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -53,7 +72,7 @@ export function renderCertificatePage(templateHtml: string, data: CertificateRen
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #eef1f6; }
-  .sheet { width: 1000px; margin: 24px auto; background: #fff; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
+  .sheet { position: relative; width: 1000px; margin: 24px auto; background: #fff; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
   .bar { width: 1000px; margin: 16px auto 0; display: flex; gap: 10px; align-items: center; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .bar button { padding: 9px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
   .bar button.primary { background: #1a2b4c; color: #fff; border-color: #1a2b4c; }
@@ -73,7 +92,7 @@ export function renderCertificatePage(templateHtml: string, data: CertificateRen
     ${data.linkedInUrl ? `<a href="${escapeHtml(data.linkedInUrl)}" target="_blank" rel="noopener">Add to LinkedIn</a>` : ""}
     <span>Certificate ID: ${escapeHtml(data.certId)}</span>
   </div>
-  <div class="sheet">${body}</div>
+  <div class="sheet">${body}${qr}</div>
 </body>
 </html>`;
 }
