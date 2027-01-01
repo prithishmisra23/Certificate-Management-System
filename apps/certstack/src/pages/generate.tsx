@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImagePlus, Mail } from "lucide-react";
 import { Link } from "wouter";
 import Papa from "papaparse";
+import { DesignEditor } from "@/components/design-editor";
 
 interface Created {
   id: number;
@@ -63,7 +64,7 @@ function isValidDate(value: string) {
 }
 
 /** Shrink an uploaded design to a data URL small enough to live inside the template HTML. */
-function designToDataUrl(file: File, maxWidth = 1400): Promise<string> {
+function designToDataUrl(file: File, maxWidth = 1400): Promise<{ dataUrl: string; width: number; height: number }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -75,22 +76,14 @@ function designToDataUrl(file: File, maxWidth = 1400): Promise<string> {
       const ctx = canvas.getContext("2d");
       if (!ctx) { reject(new Error("Canvas not available")); return; }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const width = img.width;
+      const height = img.height;
       URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL("image/jpeg", 0.82));
+      resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.82), width, height });
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read that image")); };
     img.src = url;
   });
-}
-
-/** Template HTML for an uploaded design: the image as background, placeholders on top. */
-function designTemplateHtml(dataUrl: string): string {
-  return `<div style="position:relative;width:1000px;height:700px;background:#fff;overflow:hidden;font-family:Georgia,serif;">
-  <img src="${dataUrl}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">
-  <div style="position:absolute;top:44%;left:70px;right:70px;text-align:center;font-size:46px;font-weight:700;color:#1a2b4c;">{{name}}</div>
-  <div style="position:absolute;top:58%;left:70px;right:70px;text-align:center;font-size:26px;color:#1a2b4c;">{{event}}</div>
-  <div style="position:absolute;bottom:34px;left:70px;right:70px;text-align:center;font-size:13px;color:#475569;">Issued on {{date}} &bull; Certificate ID: {{certId}}</div>
-</div>`;
 }
 
 export default function Generate() {
@@ -110,6 +103,7 @@ export default function Generate() {
   const [sendEmails, setSendEmails] = useState(false);
   const [busy, setBusy] = useState(false);
   const [designBusy, setDesignBusy] = useState(false);
+  const [designDraft, setDesignDraft] = useState<{ dataUrl: string; width: number; height: number; name: string } | null>(null);
   const [created, setCreated] = useState<Created[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [emailResult, setEmailResult] = useState<{ sent: number; failed: number } | null>(null);
@@ -167,14 +161,25 @@ export default function Generate() {
     }
     setDesignBusy(true);
     try {
-      const dataUrl = await designToDataUrl(file);
+      const draft = await designToDataUrl(file);
+      setDesignDraft({ ...draft, name: (file.name.replace(/\.[^.]+$/, "") || "Uploaded design").slice(0, 120) });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : "Could not read that design", variant: "destructive" });
+    } finally {
+      setDesignBusy(false);
+    }
+  }
+
+  async function saveDesign(payload: { name: string; templateHtml: string }) {
+    setDesignBusy(true);
+    try {
       const res = await fetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: (file.name.replace(/\.[^.]+$/, "") || "Uploaded design").slice(0, 120),
+          name: payload.name.slice(0, 120),
           description: "Design uploaded from the Generate page",
-          templateHtml: designTemplateHtml(dataUrl),
+          templateHtml: payload.templateHtml,
           primaryColor: "#1a2b4c",
           fontFamily: "Georgia, serif",
         }),
@@ -183,9 +188,10 @@ export default function Generate() {
       if (!res.ok) { toast({ title: data?.error || "Could not save the design", variant: "destructive" }); return; }
       await queryClient.invalidateQueries({ queryKey: getListTemplatesQueryKey() });
       setTemplateId(String(data.id));
-      toast({ title: "Design added and selected" });
-    } catch (e) {
-      toast({ title: e instanceof Error ? e.message : "Could not read that design", variant: "destructive" });
+      setDesignDraft(null);
+      toast({ title: "Design saved and selected" });
+    } catch {
+      toast({ title: "Could not reach the server", variant: "destructive" });
     } finally {
       setDesignBusy(false);
     }
@@ -297,7 +303,7 @@ export default function Generate() {
                 <span><ImagePlus className="h-4 w-4" /> {designBusy ? "Uploading design…" : "Upload design image"}</span>
               </Button>
             </label>
-            <span className="text-xs text-muted-foreground">PNG / JPG / WEBP — name, event, date and ID placeholders are placed on it; edit them in Templates.</span>
+            <span className="text-xs text-muted-foreground">PNG / JPG / WEBP — upload karke fields ko drag karke apni jagah par lagao.</span>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
@@ -404,6 +410,18 @@ export default function Generate() {
           </div>
         </CardContent>
       </Card>
+
+      {designDraft && (
+        <DesignEditor
+          dataUrl={designDraft.dataUrl}
+          imageWidth={designDraft.width}
+          imageHeight={designDraft.height}
+          defaultName={designDraft.name}
+          saving={designBusy}
+          onCancel={() => setDesignDraft(null)}
+          onSave={saveDesign}
+        />
+      )}
 
       {created.length > 0 && (
         <Card>
