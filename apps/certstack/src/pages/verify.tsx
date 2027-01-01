@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useRoute } from "wouter";
+import { useAuth } from "@clerk/react";
 import { useVerifyCertificate, getVerifyCertificateQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,6 +24,26 @@ export default function Verify() {
   const [, params] = useRoute("/verify/:certificateId");
   const { toast } = useToast();
   const certificateId = params?.certificateId ?? "";
+  const { isSignedIn } = useAuth();
+  const [saving, setSaving] = useState(false);
+
+  async function saveToProfile() {
+    if (!isSignedIn) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/me/certificates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ certificateId }),
+      });
+      if (res.ok) toast({ title: "Saved to your profile" });
+      else toast({ title: "Could not save the certificate", variant: "destructive" });
+    } catch {
+      toast({ title: "Could not reach the server", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const { data, isLoading, isError } = useVerifyCertificate(certificateId, {
     query: {
@@ -140,6 +162,25 @@ export default function Verify() {
                     <Link2 className="h-4 w-4" />
                     Copy Link
                   </Button>
+                  {isSignedIn ? (
+                    <Button
+                      variant="outline"
+                      className="flex-1 gap-2"
+                      onClick={saveToProfile}
+                      disabled={saving}
+                      data-testid="button-save-profile"
+                    >
+                      <Award className="h-4 w-4" />
+                      {saving ? "Saving…" : "Save to my profile"}
+                    </Button>
+                  ) : (
+                    <Button asChild variant="outline" className="flex-1 gap-2" data-testid="button-signin-save">
+                      <a href="/sign-in">
+                        <Award className="h-4 w-4" />
+                        Sign in to save
+                      </a>
+                    </Button>
+                  )}
                   <Button
                     asChild
                     variant="outline"

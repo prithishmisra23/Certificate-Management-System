@@ -10,6 +10,7 @@ import Templates from "@/pages/templates";
 import Certificates from "@/pages/certificates";
 import UploadCsv from "@/pages/upload-csv";
 import Generate from "@/pages/generate";
+import MyCertificates from "@/pages/my-certificates";
 import Verify from "@/pages/verify";
 import Settings from "@/pages/settings";
 import Setup from "@/pages/setup";
@@ -91,6 +92,7 @@ function App() {
               <Route path="/dashboard" component={() => <ProtectedLayout><Dashboard /></ProtectedLayout>} />
               <Route path="/templates" component={() => <ProtectedLayout><Templates /></ProtectedLayout>} />
               <Route path="/generate" component={() => <ProtectedLayout><Generate /></ProtectedLayout>} />
+              <Route path="/my-certificates" component={() => <ProtectedLayout><MyCertificates /></ProtectedLayout>} />
               <Route path="/certificates/upload" component={() => <ProtectedLayout><UploadCsv /></ProtectedLayout>} />
               <Route path="/certificates" component={() => <ProtectedLayout><Certificates /></ProtectedLayout>} />
               <Route path="/settings" component={() => <ProtectedLayout><Settings /></ProtectedLayout>} />

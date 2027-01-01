@@ -49,6 +49,7 @@ export default function Certificates() {
   const [searchInput, setSearchInput] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [exportJob, setExportJob] = useState<{ id: number; status: string; done: number; total: number } | null>(null);
+  const [sendingPending, setSendingPending] = useState(false);
 
   const params = { page, limit: 20, ...(search ? { search } : {}) };
   const { data, isLoading } = useListCertificates(params, {
@@ -89,6 +90,36 @@ export default function Certificates() {
     e.preventDefault();
     setSearch(searchInput);
     setPage(1);
+  }
+
+  // Sends pending certificate emails 100 at a time until none are left.
+  async function sendPending() {
+    setSendingPending(true);
+    let sent = 0;
+    let failed = 0;
+    try {
+      for (let i = 0; i < 100; i++) {
+        const res = await fetch("/api/certificates/send-pending", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ batchSize: 100 }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          toast({ title: data?.error || "Could not send emails", variant: "destructive" });
+          break;
+        }
+        sent += data.sent || 0;
+        failed += data.failed || 0;
+        if (!data.remaining || data.processed === 0) break;
+      }
+      toast({ title: `${sent} sent${failed ? `, ${failed} failed` : ""}` });
+      queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+    } catch {
+      toast({ title: "Could not reach the server", variant: "destructive" });
+    } finally {
+      setSendingPending(false);
+    }
   }
 
   // Small exports go straight to /certificates/export/zip. More than 200 runs as
@@ -171,6 +202,16 @@ export default function Certificates() {
               Send {selectedIds.length} Email{selectedIds.length !== 1 ? "s" : ""}
             </Button>
           )}
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={sendPending}
+            disabled={sendingPending}
+            data-testid="button-send-pending"
+          >
+            <Mail className="h-4 w-4" />
+            {sendingPending ? "Sending…" : "Send pending (100 at a time)"}
+          </Button>
           <Button
             variant="outline"
             className="gap-2"

@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { UserButton, useClerk } from "@clerk/react";
-import { LayoutDashboard, FileText, Award, Upload, Settings, LogOut, Sparkles } from "lucide-react";
+import { LayoutDashboard, FileText, Award, Upload, Settings, LogOut, Sparkles, BadgeCheck } from "lucide-react";
 import { useGetMyOrganization, getGetMyOrganizationQueryKey } from "@workspace/api-client-react";
 
 const NAV_ITEMS = [
@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { href: "/templates", label: "Templates", icon: FileText },
   { href: "/generate", label: "Generate", icon: Sparkles },
   { href: "/certificates", label: "Certificates", icon: Award },
+  { href: "/my-certificates", label: "My certificates", icon: BadgeCheck },
   { href: "/certificates/upload", label: "Upload CSV", icon: Upload },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

@@ -3,3 +3,4 @@ export * from "./templates";
 export * from "./certificates";
 export * from "./emailLogs";
 export * from "./exportJobs";
+export * from "./savedCertificates";

@@ -6,6 +6,7 @@ import templatesRouter from "./templates";
 import certificatesRouter from "./certificates";
 import verificationRouter from "./verification";
 import analyticsRouter from "./analytics";
+import meRouter from "./me";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(templatesRouter);
 router.use(certificatesRouter);
 router.use(verificationRouter);
 router.use(analyticsRouter);
+router.use(meRouter);
 
 export default router;

@@ -290,6 +290,42 @@ router.post("/certificates/send-bulk", async (req, res) => {
   return res.status(202).json({ sent, failed });
 });
 
+// ---- send pending certificate emails in batches of 100 ---------------------
+
+router.post("/certificates/send-pending", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+
+  const batchSize = Math.min(100, Math.max(1, Number(req.body?.batchSize) || 100));
+  const pendingWhere = and(
+    eq(certificatesTable.orgId, orgId),
+    eq(certificatesTable.emailStatus, "pending"),
+    isNull(certificatesTable.revokedAt),
+    sql`${certificatesTable.recipientEmail} <> ''`,
+  );
+
+  const certs = await db.query.certificatesTable.findMany({
+    where: pendingWhere,
+    limit: batchSize,
+    orderBy: [desc(certificatesTable.createdAt)],
+  });
+
+  let sent = 0;
+  let failed = 0;
+  for (const cert of certs) {
+    let status: "sent" | "failed" = "failed";
+    try { await sendEmail(cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
+    catch (error) { failed++; req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed"); }
+    await db.update(certificatesTable).set({ emailStatus: status }).where(eq(certificatesTable.id, cert.id));
+    await db.insert(emailLogsTable).values({ certificateId: cert.id, email: cert.recipientEmail, status });
+  }
+
+  const [rest] = await db.select({ count: sql<number>`count(*)::int` }).from(certificatesTable).where(pendingWhere);
+  return res.json({ processed: certs.length, sent, failed, remaining: rest?.count ?? 0 });
+});
+
 router.get("/certificates/:id", async (req, res) => {
   const { userId } = getAuth(req);
   if (!userId) return res.status(401).json({ error: "Unauthorized" });
