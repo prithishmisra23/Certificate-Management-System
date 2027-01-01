@@ -118,12 +118,14 @@ export default function Verify() {
                     </Button>
                   ) : (
                     <Button
+                      asChild
                       className="flex-1 bg-[#1a2b4c] text-white gap-2"
-                      onClick={() => window.print()}
                       data-testid="button-print-certificate"
                     >
-                      <Download className="h-4 w-4" />
-                      Save as PDF
+                      <a href={`/api/verify/${encodeURIComponent(data.certificateId)}/certificate`} target="_blank" rel="noopener noreferrer">
+                        <Download className="h-4 w-4" />
+                        Download / Print Certificate
+                      </a>
                     </Button>
                   )}
                   <Button

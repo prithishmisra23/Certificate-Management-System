@@ -4,6 +4,7 @@ import { db, organizationsTable, certificatesTable, emailLogsTable, templatesTab
 import { eq, and, ilike, inArray, sql, desc, isNull } from "drizzle-orm";
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
+import { renderCertificatePage, DEFAULT_TEMPLATE_HTML } from "../lib/certificateRender";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -181,6 +182,94 @@ router.delete("/certificates/:id", async (req, res) => {
     .set({ revokedAt: new Date() })
     .where(and(eq(certificatesTable.id, id), eq(certificatesTable.orgId, orgId)));
   return res.status(204).send();
+});
+
+// ---- quick generate: names typed by hand (email optional) -----------------
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+router.post("/certificates/generate", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+
+  const body = req.body ?? {};
+  const rows = Array.isArray(body.rows) ? body.rows : [];
+  if (rows.length === 0 || rows.length > 1000) {
+    return res.status(400).json({ error: "rows must contain between 1 and 1000 recipients" });
+  }
+
+  let templateId: number | null = null;
+  if (body.templateId != null && body.templateId !== "") {
+    templateId = Number(body.templateId);
+    if (!Number.isInteger(templateId) || templateId <= 0) return res.status(400).json({ error: "Invalid templateId" });
+    const template = await db.query.templatesTable.findFirst({ where: and(eq(templatesTable.id, templateId), eq(templatesTable.orgId, orgId)) });
+    if (!template) return res.status(400).json({ error: "Template does not belong to this organization" });
+  }
+
+  const defaultEvent = typeof body.eventName === "string" && body.eventName.trim() ? body.eventName.trim().slice(0, 200) : "Certificate";
+  const defaultDate = typeof body.issueDate === "string" && isValidIsoDate(body.issueDate) ? body.issueDate : todayIso();
+
+  const clean = rows
+    .map((row: any) => ({
+      name: typeof row?.name === "string" ? row.name.trim().slice(0, 200) : "",
+      email: typeof row?.email === "string" ? row.email.trim().toLowerCase() : "",
+      event: typeof row?.event === "string" && row.event.trim() ? row.event.trim().slice(0, 200) : defaultEvent,
+      issueDate: typeof row?.issueDate === "string" && isValidIsoDate(row.issueDate) ? row.issueDate : defaultDate,
+    }))
+    .filter((row: { name: string; email: string }) => row.name.length > 0 && (row.email === "" || emailPattern.test(row.email)));
+
+  if (clean.length === 0) return res.status(400).json({ error: "No valid recipients: every row needs a name (email optional)" });
+
+  const values = clean.map((row: { name: string; email: string; event: string; issueDate: string }) => {
+    const certificateId = generateCertificateId(orgId);
+    return {
+      certificateId, orgId, templateId,
+      recipientName: row.name, recipientEmail: row.email,
+      eventName: row.event, issueDate: row.issueDate,
+      verificationUrl: generateVerificationUrl(certificateId), emailStatus: "pending" as const,
+    };
+  });
+
+  const inserted = await db.insert(certificatesTable).values(values).returning({
+    id: certificatesTable.id,
+    certificateId: certificatesTable.certificateId,
+    recipientName: certificatesTable.recipientName,
+    eventName: certificatesTable.eventName,
+    issueDate: certificatesTable.issueDate,
+  });
+
+  return res.status(201).json({
+    created: inserted.map((c) => ({ ...c, certificateUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate` })),
+    skipped: rows.length - inserted.length,
+  });
+});
+
+// ---- printable certificate HTML (owner) -----------------------------------
+
+router.get("/certificates/:id/certificate", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid certificate ID" });
+  const cert = await db.query.certificatesTable.findFirst({ where: and(eq(certificatesTable.id, id), eq(certificatesTable.orgId, orgId)) });
+  if (!cert) return res.status(404).json({ error: "Not found" });
+  if (cert.revokedAt) return res.status(410).json({ error: "Certificate revoked" });
+  const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
+  const template = cert.templateId
+    ? await db.query.templatesTable.findFirst({ where: eq(templatesTable.id, cert.templateId) })
+    : null;
+  const html = renderCertificatePage(template?.templateHtml ?? DEFAULT_TEMPLATE_HTML, {
+    name: cert.recipientName, event: cert.eventName, date: cert.issueDate,
+    certId: cert.certificateId, org: org?.name ?? "", verifyUrl: cert.verificationUrl,
+  });
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  return res.send(html);
 });
 
 export default router;
