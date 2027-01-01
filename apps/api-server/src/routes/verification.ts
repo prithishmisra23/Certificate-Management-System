@@ -4,6 +4,7 @@ import { certificatesTable, organizationsTable, templatesTable } from "@workspac
 import { eq } from "drizzle-orm";
 import { buildCertificateHtml } from "../lib/certificatePage";
 import { renderCertificatePdf, renderCertificatePng } from "../lib/certificatePdf";
+import { linkedInAddUrl } from "../lib/certificateLinks";
 
 const router = Router();
 
@@ -27,10 +28,7 @@ router.get("/verify/:certificateId", async (req, res) => {
     where: eq(organizationsTable.id, cert.orgId),
   });
 
-  const [issueYear, issueMonth] = cert.issueDate.split("-").map(Number);
-  const eventEncoded = encodeURIComponent(cert.eventName);
-  const orgEncoded = encodeURIComponent(org?.name ?? "");
-  const linkedInUrl = `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=${eventEncoded}&organizationName=${orgEncoded}&issueYear=${issueYear}&issueMonth=${issueMonth}&certUrl=${encodeURIComponent(cert.verificationUrl)}&certId=${encodeURIComponent(cert.certificateId)}`;
+  const linkedInUrl = linkedInAddUrl(cert, org?.name ?? "");
 
   return res.json({
     valid: true,

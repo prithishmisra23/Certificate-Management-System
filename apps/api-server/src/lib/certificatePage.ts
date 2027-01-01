@@ -2,6 +2,7 @@
 import { db, templatesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { renderCertificatePage, DEFAULT_TEMPLATE_HTML } from "./certificateRender";
+import { linkedInAddUrl } from "./certificateLinks";
 
 export interface CertificateLike {
   certificateId: string;
@@ -23,5 +24,6 @@ export async function buildCertificateHtml(cert: CertificateLike, orgName: strin
     certId: cert.certificateId,
     org: orgName,
     verifyUrl: cert.verificationUrl,
+    linkedInUrl: linkedInAddUrl(cert, orgName),
   });
 }

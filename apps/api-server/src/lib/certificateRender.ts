@@ -8,6 +8,7 @@ export interface CertificateRenderData {
   certId: string;
   org: string;
   verifyUrl: string;
+  linkedInUrl?: string;
 }
 
 export function escapeHtml(value: string): string {
@@ -69,6 +70,7 @@ export function renderCertificatePage(templateHtml: string, data: CertificateRen
   <div class="bar">
     <button class="primary" onclick="window.print()">Print / Save as PDF</button>
     <a href="${escapeHtml(data.verifyUrl)}" target="_blank" rel="noopener">Verification page</a>
+    ${data.linkedInUrl ? `<a href="${escapeHtml(data.linkedInUrl)}" target="_blank" rel="noopener">Add to LinkedIn</a>` : ""}
     <span>Certificate ID: ${escapeHtml(data.certId)}</span>
   </div>
   <div class="sheet">${body}</div>

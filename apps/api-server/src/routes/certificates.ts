@@ -5,6 +5,7 @@ import { eq, and, ilike, inArray, sql, desc, isNull } from "drizzle-orm";
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import { buildCertificateHtml } from "../lib/certificatePage";
+import { linkedInAddUrl } from "../lib/certificateLinks";
 import { renderCertificatePdf, renderCertificatePng } from "../lib/certificatePdf";
 import archiver from "archiver";
 import fs from "node:fs";
@@ -395,7 +396,10 @@ router.post("/certificates/generate", async (req, res) => {
     recipientEmail: certificatesTable.recipientEmail,
     eventName: certificatesTable.eventName,
     issueDate: certificatesTable.issueDate,
+    verificationUrl: certificatesTable.verificationUrl,
   });
+
+  const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
 
   return res.status(201).json({
     created: inserted.map((c) => ({
@@ -403,6 +407,7 @@ router.post("/certificates/generate", async (req, res) => {
       certificateUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate`,
       pdfUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate.pdf`,
       pngUrl: `/api/verify/${encodeURIComponent(c.certificateId)}/certificate.png`,
+      linkedInUrl: linkedInAddUrl(c, org?.name ?? ""),
     })),
     skipped: rows.length - inserted.length,
   });

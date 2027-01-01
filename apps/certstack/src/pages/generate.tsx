@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImagePlus, Mail, Download } from "lucide-react";
+import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImagePlus, Mail, Download, Linkedin } from "lucide-react";
 import { Link } from "wouter";
 import Papa from "papaparse";
 import { DesignEditor } from "@/components/design-editor";
@@ -24,6 +24,8 @@ interface Created {
   certificateUrl: string;
   pdfUrl?: string;
   pngUrl?: string;
+  verificationUrl?: string;
+  linkedInUrl?: string;
 }
 
 interface Row {
@@ -456,7 +458,7 @@ export default function Generate() {
               <div key={c.id} className="flex items-center justify-between gap-3 border rounded-lg px-3 py-2">
                 <div className="min-w-0">
                   <p className="font-medium truncate">{c.recipientName}</p>
-                  <p className="text-xs text-muted-foreground truncate">{c.eventName} · {c.issueDate} · {c.certificateId}</p>
+                  <p className="text-xs text-muted-foreground truncate">{c.eventName} · {c.issueDate} · <span className="font-mono">{c.certificateId}</span></p>
                 </div>
                 <div className="flex gap-2 shrink-0">
                   <Button asChild size="sm" variant="outline" className="gap-1">
@@ -475,6 +477,13 @@ export default function Generate() {
                     <Button asChild size="sm" variant="outline" className="gap-1" data-testid="button-png">
                       <a href={c.pngUrl} target="_blank" rel="noopener noreferrer">
                         <ImagePlus className="h-3.5 w-3.5" /> PNG
+                      </a>
+                    </Button>
+                  )}
+                  {c.linkedInUrl && (
+                    <Button asChild size="sm" variant="outline" className="gap-1 border-[#0077b5] text-[#0077b5] hover:bg-[#0077b5] hover:text-white" data-testid="button-linkedin">
+                      <a href={c.linkedInUrl} target="_blank" rel="noopener noreferrer">
+                        <Linkedin className="h-3.5 w-3.5" /> LinkedIn
                       </a>
                     </Button>
                   )}
