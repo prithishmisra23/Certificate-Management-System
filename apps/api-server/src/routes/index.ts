@@ -7,6 +7,7 @@ import certificatesRouter from "./certificates";
 import verificationRouter from "./verification";
 import analyticsRouter from "./analytics";
 import meRouter from "./me";
+import gmailRouter from "./gmail";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(certificatesRouter);
 router.use(verificationRouter);
 router.use(analyticsRouter);
 router.use(meRouter);
+router.use(gmailRouter);
 
 export default router;

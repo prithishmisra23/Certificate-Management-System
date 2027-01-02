@@ -9,7 +9,8 @@ import { linkedInAddUrl } from "../lib/certificateLinks";
 import { renderCertificatePdf, renderCertificatePng } from "../lib/certificatePdf";
 import archiver from "archiver";
 import fs from "node:fs";
-import { exportJobsTable } from "@workspace/db";
+import { exportJobsTable, emailAccountsTable } from "@workspace/db";
+import { sendViaGmail } from "../lib/gmailSend";
 import { runExportJob, exportFilePath, type ExportFilters } from "../lib/exportJob";
 
 const router = Router();
@@ -41,18 +42,30 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 }
 
-async function sendEmail(recipientEmail: string, recipientName: string, eventName: string, verificationUrl: string): Promise<void> {
+function certificateEmailHtml(recipientName: string, eventName: string, verificationUrl: string): string {
+  return `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2>Congratulations, ${escapeHtml(recipientName)}!</h2><p>Your certificate for <strong>${escapeHtml(eventName)}</strong> is ready.</p><p><a href="${escapeHtml(verificationUrl)}">View and verify certificate</a></p></div>`;
+}
+
+// Sends from the organization's connected Gmail account when there is one,
+// otherwise falls back to the SMTP settings in the environment.
+async function sendEmail(orgId: number, recipientEmail: string, recipientName: string, eventName: string, verificationUrl: string): Promise<void> {
+  const subject = `Your certificate for ${eventName}`;
+  const html = certificateEmailHtml(recipientName, eventName, verificationUrl);
+
+  const account = await db.query.emailAccountsTable.findFirst({ where: eq(emailAccountsTable.orgId, orgId) });
+  if (account && account.provider === "gmail") {
+    await sendViaGmail({ email: account.email, refreshToken: account.refreshToken }, { to: recipientEmail, subject, html });
+    return;
+  }
+
   const { SMTP_HOST, SMTP_USER, SMTP_PASS, FROM_EMAIL } = process.env;
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !FROM_EMAIL) throw new Error("SMTP_HOST, SMTP_USER, SMTP_PASS and FROM_EMAIL are required");
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !FROM_EMAIL) throw new Error("No Gmail account connected and SMTP_HOST, SMTP_USER, SMTP_PASS and FROM_EMAIL are not set");
   const transporter = nodemailer.createTransport({
     host: SMTP_HOST, port: Number(process.env.SMTP_PORT ?? 587),
     secure: process.env.SMTP_SECURE === "true", auth: { user: SMTP_USER, pass: SMTP_PASS },
     connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
   });
-  await transporter.sendMail({
-    from: FROM_EMAIL, to: recipientEmail, subject: `Your certificate for ${eventName}`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2>Congratulations, ${escapeHtml(recipientName)}!</h2><p>Your certificate for <strong>${escapeHtml(eventName)}</strong> is ready.</p><p><a href="${escapeHtml(verificationUrl)}">View and verify certificate</a></p></div>`,
-  });
+  await transporter.sendMail({ from: FROM_EMAIL, to: recipientEmail, subject, html });
 }
 
 router.get("/certificates", async (req, res) => {
@@ -282,7 +295,7 @@ router.post("/certificates/send-bulk", async (req, res) => {
   let failed = 0;
   for (const cert of certs) {
     let status: "sent" | "failed" = "failed";
-    try { await sendEmail(cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
+    try { await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
     catch (error) { failed++; req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed"); }
     await db.update(certificatesTable).set({ emailStatus: status }).where(eq(certificatesTable.id, cert.id));
     await db.insert(emailLogsTable).values({ certificateId: cert.id, email: cert.recipientEmail, status });
@@ -316,7 +329,7 @@ router.post("/certificates/send-pending", async (req, res) => {
   let failed = 0;
   for (const cert of certs) {
     let status: "sent" | "failed" = "failed";
-    try { await sendEmail(cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
+    try { await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
     catch (error) { failed++; req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed"); }
     await db.update(certificatesTable).set({ emailStatus: status }).where(eq(certificatesTable.id, cert.id));
     await db.insert(emailLogsTable).values({ certificateId: cert.id, email: cert.recipientEmail, status });
@@ -349,7 +362,7 @@ router.post("/certificates/:id/send-email", async (req, res) => {
   if (!cert) return res.status(404).json({ error: "Not found" });
   if (cert.revokedAt) return res.status(409).json({ error: "Revoked certificates cannot be re-sent" });
   try {
-    await sendEmail(cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl);
+    await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl);
     await db.update(certificatesTable).set({ emailStatus: "sent" }).where(eq(certificatesTable.id, id));
     await db.insert(emailLogsTable).values({ certificateId: id, email: cert.recipientEmail, status: "sent" });
     return res.json({ success: true, message: "Email sent successfully" });

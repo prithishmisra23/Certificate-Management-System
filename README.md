@@ -12,7 +12,7 @@ An organizer uploads a design, puts in the participant names (typed or CSV), and
 - **Participants** — type names (one per line, `Name` or `Name, email`) or upload a CSV; the columns `name`, `email`, `event`, `issueDate` are detected automatically.
 - **Generate** — one click creates the certificates immediately.
 - **Download** — each certificate as PDF or PNG; the whole batch as a **PDF ZIP** or a **Photo folder (ZIP)**; more than 200 certificates run as a background job with progress.
-- **Email** — send the certificate to every participant who has an email; the Certificates page can send pending emails 100 at a time.
+- **Email** — send the certificate to every participant who has an email; the Certificates page can send pending emails 100 at a time. **Connect Gmail** in Settings and the mail goes out from the organization's own Gmail account (OAuth, gmail.send scope) instead of the server SMTP.
 - **Certificate ID** — `CERT-<year>-<orgId>-<random hex>` (128 bits), printed on the certificate and shown after generating.
 - **Share** — every certificate has a public verification page, a QR code on the certificate, and an **Add to LinkedIn** link (LinkedIn's "Add to profile → Certification" form, pre-filled).
 - **Templates, dashboard, analytics, settings** — organization-scoped.
@@ -153,6 +153,9 @@ The web app defaults to port 5173 and proxies `/api` to `http://localhost:8080`.
 | `SMTP_PASS` | Email | SMTP password |
 | `FROM_EMAIL` | Email | Verified sender address |
 | `CHROME_PATH` | PDF/PNG | Path to Chrome/Chromium for certificate PDF and PNG rendering |
+| `GOOGLE_CLIENT_ID` | Gmail | Google Cloud OAuth client id (Gmail sending) |
+| `GOOGLE_CLIENT_SECRET` | Gmail | Google Cloud OAuth client secret |
+| `GOOGLE_REDIRECT_URI` | Gmail | Must match the OAuth client redirect URI: `<API origin>/api/oauth/gmail/callback` |
 | `EXPORT_DIR` | Optional | Where background ZIP exports are written; defaults to a temp folder |
 | `TRUST_PROXY` | Optional | Set to `true` only behind a trusted reverse proxy |
 | `LOG_LEVEL` | Optional | Pino log level; defaults to `info` |
