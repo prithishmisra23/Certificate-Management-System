@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { useLocation } from "wouter";
+import { apiUrl } from "@/lib/utils";
 
 function EmailStatusBadge({ status }: { status: string }) {
   if (status === "sent")
@@ -50,6 +51,16 @@ export default function Certificates() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [exportJob, setExportJob] = useState<{ id: number; status: string; done: number; total: number } | null>(null);
   const [sendingPending, setSendingPending] = useState(false);
+  const [quota, setQuota] = useState<{ quota: number; used: number; remaining: number } | null>(null);
+
+  function loadQuota() {
+    fetch(apiUrl("/api/certificates/email-quota"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((q) => { if (q) setQuota(q); })
+      .catch(() => undefined);
+  }
+
+  useEffect(() => { loadQuota(); }, []);
 
   const params = { page, limit: 20, ...(search ? { search } : {}) };
   const { data, isLoading } = useListCertificates(params, {
@@ -70,19 +81,29 @@ export default function Certificates() {
     mutation: {
       onSuccess: (result) => {
         queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+        loadQuota();
         toast({ title: result.success ? "Email sent" : "Email failed", variant: result.success ? "default" : "destructive" });
+      },
+      onError: (err: any) => {
+        loadQuota();
+        toast({ title: err?.data?.message || err?.message || "Email failed", variant: "destructive" });
       },
     },
   });
 
   const sendBulkMutation = useSendBulkEmails({
     mutation: {
-      onSuccess: (result) => {
+      onSuccess: (result: any) => {
         queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+        loadQuota();
         setSelectedIds([]);
-        toast({ title: `${result.sent} sent, ${result.failed} failed` });
+        const skipped = result?.skippedAlreadySent ? `, ${result.skippedAlreadySent} already sent` : "";
+        toast({ title: `${result.sent} sent, ${result.failed} failed${skipped}` });
       },
-      onError: () => toast({ title: "Bulk send failed", variant: "destructive" }),
+      onError: (err: any) => {
+        loadQuota();
+        toast({ title: err?.data?.error || err?.message || "Bulk send failed", variant: "destructive" });
+      },
     },
   });
 
@@ -92,29 +113,39 @@ export default function Certificates() {
     setPage(1);
   }
 
-  // Sends pending certificate emails 100 at a time until none are left.
+  // Sends pending and failed certificate emails 100 at a time, attempting each once per click.
   async function sendPending() {
     setSendingPending(true);
     let sent = 0;
     let failed = 0;
+    const excludeIds: number[] = [];
     try {
       for (let i = 0; i < 100; i++) {
-        const res = await fetch("/api/certificates/send-pending", {
+        const res = await fetch(apiUrl("/api/certificates/send-pending"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ batchSize: 100 }),
+          body: JSON.stringify({ batchSize: 100, excludeIds }),
         });
         const data = await res.json();
+        if (data?.quota) setQuota(data.quota);
         if (!res.ok) {
           toast({ title: data?.error || "Could not send emails", variant: "destructive" });
           break;
         }
         sent += data.sent || 0;
         failed += data.failed || 0;
+        if (Array.isArray(data.attemptedIds)) excludeIds.push(...data.attemptedIds);
+        if (data.quotaExceeded) {
+          toast({ title: `Daily email quota reached after ${sent} sent`, variant: "destructive" });
+          break;
+        }
         if (!data.remaining || data.processed === 0) break;
       }
-      toast({ title: `${sent} sent${failed ? `, ${failed} failed` : ""}` });
+      if (sent > 0 || failed > 0) {
+        toast({ title: `${sent} sent${failed ? `, ${failed} failed` : ""}` });
+      }
       queryClient.invalidateQueries({ queryKey: getListCertificatesQueryKey(params) });
+      loadQuota();
     } catch {
       toast({ title: "Could not reach the server", variant: "destructive" });
     } finally {
@@ -186,11 +217,16 @@ export default function Certificates() {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-3xl font-bold text-[#1a2b4c] tracking-tight">Certificates</h1>
-          <p className="text-gray-500 mt-1">
-            {data ? `${data.total} total certificate${data.total !== 1 ? "s" : ""}` : ""}
+          <p className="text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
+            <span>{data ? `${data.total} total certificate${data.total !== 1 ? "s" : ""}` : ""}</span>
+            {quota && (
+              <Badge variant="outline" className="text-xs font-normal">
+                Daily email quota: {quota.used}/{quota.quota} used ({quota.remaining} left)
+              </Badge>
+            )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           {selectedIds.length > 0 && (
             <Button
               onClick={() => sendBulkMutation.mutate({ data: { certificateIds: selectedIds } })}
@@ -210,7 +246,7 @@ export default function Certificates() {
             data-testid="button-send-pending"
           >
             <Mail className="h-4 w-4" />
-            {sendingPending ? "Sending…" : "Send pending (100 at a time)"}
+            {sendingPending ? "Sending…" : "Send pending & failed"}
           </Button>
           <Button
             variant="outline"

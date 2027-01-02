@@ -1,13 +1,66 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import express, { Router, type IRouter, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
 import { Readable } from "node:stream";
 import { RequestUploadUrlBody, RequestUploadUrlResponse } from "@workspace/api-zod";
 import { db, organizationsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+import { getDesignAsset, MAX_DESIGN_IMAGE_BYTES, saveDesignAsset } from "../lib/designStorage";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
+
+router.post(
+  "/storage/design-images",
+  express.raw({
+    type: ["image/png", "image/jpeg", "image/webp", "application/octet-stream"],
+    limit: MAX_DESIGN_IMAGE_BYTES,
+  }),
+  async (req: Request, res: Response) => {
+    const { userId } = getAuth(req);
+    if (!userId) return res.status(401).json({ error: "Unauthorized" });
+    const organization = await db.query.organizationsTable.findFirst({
+      where: eq(organizationsTable.clerkUserId, userId),
+    });
+    if (!organization) return res.status(404).json({ error: "Organization not found" });
+
+    let buffer: Buffer | null = null;
+    if (Buffer.isBuffer(req.body)) {
+      buffer = req.body;
+    } else if (req.body && typeof req.body === "object" && typeof (req.body as { dataUrl?: unknown }).dataUrl === "string") {
+      const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec((req.body as { dataUrl: string }).dataUrl);
+      if (match) buffer = Buffer.from(match[1], "base64");
+    }
+
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: "Image binary body (PNG, JPEG, or WEBP up to 5 MB) is required" });
+    }
+
+    try {
+      const saved = await saveDesignAsset(organization.id, buffer);
+      return res.status(201).json(saved);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Could not store design image";
+      return res.status(400).json({ error: msg });
+    }
+  },
+);
+
+router.get("/storage/assets/:assetKey", async (req: Request, res: Response) => {
+  const assetKey = String(req.params.assetKey ?? "");
+  try {
+    const asset = await getDesignAsset(assetKey);
+    if (!asset) return res.status(404).json({ error: "Asset not found" });
+    res.setHeader("Content-Type", asset.contentType);
+    res.setHeader("Content-Length", String(asset.buffer.length));
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(asset.buffer);
+  } catch (error) {
+    req.log.error({ err: error }, "Error serving design asset");
+    return res.status(500).json({ error: "Failed to serve asset" });
+  }
+});
 
 router.post("/storage/uploads/request-url", async (req: Request, res: Response) => {
   const { userId } = getAuth(req);

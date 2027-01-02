@@ -1,8 +1,17 @@
 /* Send email through a connected Gmail account (OAuth 2.0, gmail.send scope). */
+import { decryptSecret, hasTokenEncryptionKey } from "./tokenCrypto";
 
 export interface GmailAccount {
   email: string;
   refreshToken: string;
+}
+
+export function isGmailOAuthEnabled(): boolean {
+  return (
+    process.env.ENABLE_GMAIL_OAUTH === "true" &&
+    hasTokenEncryptionKey() &&
+    !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI)
+  );
 }
 
 export function gmailConfig(): { clientId: string; clientSecret: string; redirectUri: string } {
@@ -48,7 +57,7 @@ export async function exchangeGmailCode(code: string): Promise<{ email: string; 
   }
   if (!tokens.refresh_token) throw new Error("Google did not return a refresh token — revoke the app's access and connect again");
 
-  const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+  const infoRes = await fetch("https://oauth2.googleapis.com/oauth2/v3/userinfo", {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   });
   const info = (await infoRes.json()) as { email?: string };
@@ -59,13 +68,14 @@ export async function exchangeGmailCode(code: string): Promise<{ email: string; 
 
 async function accessTokenFor(account: GmailAccount): Promise<string> {
   const { clientId, clientSecret } = gmailConfig();
+  const refreshToken = decryptSecret(account.refreshToken);
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
-      refresh_token: account.refreshToken,
+      refresh_token: refreshToken,
       grant_type: "refresh_token",
     }).toString(),
   });

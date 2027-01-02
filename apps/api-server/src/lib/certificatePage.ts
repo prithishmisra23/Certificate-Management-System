@@ -3,6 +3,7 @@ import { db, templatesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { renderCertificatePage, DEFAULT_TEMPLATE_HTML } from "./certificateRender";
 import { linkedInAddUrl } from "./certificateLinks";
+import { inlineTrustedAssets } from "./designStorage";
 import QRCode from "qrcode";
 
 export interface CertificateLike {
@@ -11,6 +12,7 @@ export interface CertificateLike {
   eventName: string;
   issueDate: string;
   templateId: number | null;
+  templateHtmlSnapshot?: string | null;
   verificationUrl: string;
 }
 
@@ -23,12 +25,18 @@ async function qrFor(url: string): Promise<string | undefined> {
   }
 }
 
-export async function buildCertificateHtml(cert: CertificateLike, orgName: string): Promise<string> {
-  const template = cert.templateId
-    ? await db.query.templatesTable.findFirst({ where: eq(templatesTable.id, cert.templateId) })
-    : null;
+export async function buildCertificateHtml(
+  cert: CertificateLike,
+  orgName: string,
+  options: { inlineAssets?: boolean } = {},
+): Promise<string> {
+  let templateHtml = cert.templateHtmlSnapshot ?? null;
+  if (!templateHtml && cert.templateId) {
+    const template = await db.query.templatesTable.findFirst({ where: eq(templatesTable.id, cert.templateId) });
+    templateHtml = template?.templateHtml ?? null;
+  }
   const qrDataUrl = await qrFor(cert.verificationUrl);
-  return renderCertificatePage(template?.templateHtml ?? DEFAULT_TEMPLATE_HTML, {
+  const html = renderCertificatePage(templateHtml ?? DEFAULT_TEMPLATE_HTML, {
     name: cert.recipientName,
     event: cert.eventName,
     date: cert.issueDate,
@@ -38,4 +46,5 @@ export async function buildCertificateHtml(cert: CertificateLike, orgName: strin
     linkedInUrl: linkedInAddUrl(cert, orgName),
     qrDataUrl,
   });
+  return options.inlineAssets ? inlineTrustedAssets(html) : html;
 }

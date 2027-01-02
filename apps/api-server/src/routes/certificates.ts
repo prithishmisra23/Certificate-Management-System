@@ -1,17 +1,19 @@
 import { Router } from "express";
 import { getAuth } from "@clerk/express";
 import { db, organizationsTable, certificatesTable, emailLogsTable, templatesTable } from "@workspace/db";
-import { eq, and, ilike, inArray, sql, desc, isNull } from "drizzle-orm";
+import { eq, and, ilike, inArray, notInArray, ne, sql, desc, isNull } from "drizzle-orm";
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import { buildCertificateHtml } from "../lib/certificatePage";
+import { CERTIFICATE_HTML_CSP, DEFAULT_TEMPLATE_HTML } from "../lib/certificateRender";
 import { linkedInAddUrl } from "../lib/certificateLinks";
 import { renderCertificatePdf, renderCertificatePng } from "../lib/certificatePdf";
 import archiver from "archiver";
 import fs from "node:fs";
 import { exportJobsTable, emailAccountsTable } from "@workspace/db";
-import { sendViaGmail } from "../lib/gmailSend";
+import { isGmailOAuthEnabled, sendViaGmail } from "../lib/gmailSend";
 import { runExportJob, exportFilePath, type ExportFilters } from "../lib/exportJob";
+import { getOrgDailyQuotaStatus } from "../lib/emailQuota";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,20 +48,24 @@ function certificateEmailHtml(recipientName: string, eventName: string, verifica
   return `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto"><h2>Congratulations, ${escapeHtml(recipientName)}!</h2><p>Your certificate for <strong>${escapeHtml(eventName)}</strong> is ready.</p><p><a href="${escapeHtml(verificationUrl)}">View and verify certificate</a></p></div>`;
 }
 
-// Sends from the organization's connected Gmail account when there is one,
+// Sends from the organization's connected Gmail account when enabled and connected,
 // otherwise falls back to the SMTP settings in the environment.
 async function sendEmail(orgId: number, recipientEmail: string, recipientName: string, eventName: string, verificationUrl: string): Promise<void> {
   const subject = `Your certificate for ${eventName}`;
   const html = certificateEmailHtml(recipientName, eventName, verificationUrl);
 
-  const account = await db.query.emailAccountsTable.findFirst({ where: eq(emailAccountsTable.orgId, orgId) });
-  if (account && account.provider === "gmail") {
-    await sendViaGmail({ email: account.email, refreshToken: account.refreshToken }, { to: recipientEmail, subject, html });
-    return;
+  if (isGmailOAuthEnabled()) {
+    const account = await db.query.emailAccountsTable.findFirst({ where: eq(emailAccountsTable.orgId, orgId) });
+    if (account && account.provider === "gmail") {
+      await sendViaGmail({ email: account.email, refreshToken: account.refreshToken }, { to: recipientEmail, subject, html });
+      return;
+    }
   }
 
   const { SMTP_HOST, SMTP_USER, SMTP_PASS, FROM_EMAIL } = process.env;
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !FROM_EMAIL) throw new Error("No Gmail account connected and SMTP_HOST, SMTP_USER, SMTP_PASS and FROM_EMAIL are not set");
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS || !FROM_EMAIL) {
+    throw new Error("Email sending is not configured (set SMTP_HOST, SMTP_USER, SMTP_PASS, and FROM_EMAIL)");
+  }
   const transporter = nodemailer.createTransport({
     host: SMTP_HOST, port: Number(process.env.SMTP_PORT ?? 587),
     secure: process.env.SMTP_SECURE === "true", auth: { user: SMTP_USER, pass: SMTP_PASS },
@@ -84,6 +90,15 @@ router.get("/certificates", async (req, res) => {
   const [countResult] = await db.select({ count: sql<number>`count(*)::int` }).from(certificatesTable).where(whereConditions);
   const certs = await db.query.certificatesTable.findMany({ where: whereConditions, limit, offset: (page - 1) * limit, orderBy: [desc(certificatesTable.createdAt)] });
   return res.json({ data: certs.map((c) => ({ ...c, organizationName: org?.name ?? "" })), total: countResult.count, page, limit });
+});
+
+router.get("/certificates/email-quota", async (req, res) => {
+  const { userId } = getAuth(req);
+  if (!userId) return res.status(401).json({ error: "Unauthorized" });
+  const orgId = await getOrgId(userId);
+  if (!orgId) return res.status(404).json({ error: "Organization not found" });
+  const status = await getOrgDailyQuotaStatus(orgId);
+  return res.json(status);
 });
 
 // ---- every certificate as a PDF inside one zip -----------------------------
@@ -134,7 +149,7 @@ router.get("/certificates/export/zip", async (req, res) => {
 
   try {
     for (const cert of live) {
-      const html = await buildCertificateHtml(cert, org?.name ?? "");
+      const html = await buildCertificateHtml(cert, org?.name ?? "", { inlineAssets: true });
       const file = format === "png" ? await renderCertificatePng(html) : await renderCertificatePdf(html);
       archive.append(file, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.${format}` });
     }
@@ -160,7 +175,7 @@ router.get("/certificates/:id/certificate.png", async (req, res) => {
   if (cert.revokedAt) return res.status(410).json({ error: "Certificate revoked" });
   const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
   try {
-    const html = await buildCertificateHtml(cert, org?.name ?? "");
+    const html = await buildCertificateHtml(cert, org?.name ?? "", { inlineAssets: true });
     const png = await renderCertificatePng(html);
     res.setHeader("Content-Type", "image/png");
     res.setHeader("Content-Disposition", `attachment; filename="${cert.certificateId}.png"`);
@@ -243,10 +258,12 @@ router.post("/certificates/upload-csv", async (req, res) => {
   const { rows, templateId } = req.body ?? {};
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 10_000) return res.status(400).json({ error: "rows must contain between 1 and 10,000 records" });
   const selectedTemplateId = templateId == null ? null : Number(templateId);
+  let templateHtmlSnapshot = DEFAULT_TEMPLATE_HTML;
   if (selectedTemplateId !== null) {
     if (!Number.isInteger(selectedTemplateId) || selectedTemplateId <= 0) return res.status(400).json({ error: "Invalid templateId" });
     const template = await db.query.templatesTable.findFirst({ where: and(eq(templatesTable.id, selectedTemplateId), eq(templatesTable.orgId, orgId)) });
     if (!template) return res.status(400).json({ error: "Template does not belong to this organization" });
+    templateHtmlSnapshot = template.templateHtml;
   }
   const validRows = rows.filter((row: any) =>
     typeof row?.name === "string" && row.name.trim().length > 0 && row.name.length <= 200 &&
@@ -257,7 +274,7 @@ router.post("/certificates/upload-csv", async (req, res) => {
   const values = validRows.map((row: any) => {
     const certificateId = generateCertificateId(orgId);
     return {
-      certificateId, orgId, templateId: selectedTemplateId,
+      certificateId, orgId, templateId: selectedTemplateId, templateHtmlSnapshot,
       recipientName: row.name.trim(), recipientEmail: row.email.trim().toLowerCase(),
       eventName: row.event.trim(), issueDate: row.issueDate,
       verificationUrl: generateVerificationUrl(certificateId), emailStatus: "pending" as const,
@@ -288,22 +305,71 @@ router.post("/certificates/send-bulk", async (req, res) => {
   if (!userId) return res.status(401).json({ error: "Unauthorized" });
   const orgId = await getOrgId(userId);
   if (!orgId) return res.status(404).json({ error: "Organization not found" });
-  const { certificateIds } = req.body ?? {};
-  if (!Array.isArray(certificateIds) || certificateIds.length > 500 || certificateIds.some((id: unknown) => !Number.isInteger(id))) return res.status(400).json({ error: "certificateIds must be an array of at most 500 integer IDs" });
-  const certs = certificateIds.length ? await db.query.certificatesTable.findMany({ where: and(eq(certificatesTable.orgId, orgId), inArray(certificatesTable.id, certificateIds), isNull(certificatesTable.revokedAt)) }) : [];
+  const { certificateIds, resend } = req.body ?? {};
+  if (!Array.isArray(certificateIds) || certificateIds.length > 500 || certificateIds.some((id: unknown) => !Number.isInteger(id))) {
+    return res.status(400).json({ error: "certificateIds must be an array of at most 500 integer IDs" });
+  }
+  const uniqueIds = Array.from(new Set(certificateIds as number[]));
+  const allMatching = uniqueIds.length
+    ? await db.query.certificatesTable.findMany({
+        where: and(
+          eq(certificatesTable.orgId, orgId),
+          inArray(certificatesTable.id, uniqueIds),
+          isNull(certificatesTable.revokedAt),
+        ),
+      })
+    : [];
+
+  const withEmail = allMatching.filter((c) => c.recipientEmail.trim().length > 0);
+  const skippedNoEmail = allMatching.length - withEmail.length;
+  const eligible = resend === true ? withEmail : withEmail.filter((c) => c.emailStatus !== "sent");
+  const skippedAlreadySent = withEmail.length - eligible.length;
+
+  if (eligible.length === 0) {
+    const quota = await getOrgDailyQuotaStatus(orgId);
+    return res.status(202).json({ sent: 0, failed: 0, skippedAlreadySent, skippedNoEmail, skippedQuota: 0, quota });
+  }
+
+  const quotaBefore = await getOrgDailyQuotaStatus(orgId);
+  if (quotaBefore.remaining <= 0) {
+    return res.status(429).json({
+      error: `Daily email quota reached (${quotaBefore.used}/${quotaBefore.quota} sent today). Try again tomorrow or upgrade your plan.`,
+      quotaExceeded: true,
+      quota: quotaBefore,
+    });
+  }
+
+  const toSend = eligible.slice(0, quotaBefore.remaining);
+  const skippedQuota = eligible.length - toSend.length;
+
   let sent = 0;
   let failed = 0;
-  for (const cert of certs) {
+  for (const cert of toSend) {
     let status: "sent" | "failed" = "failed";
-    try { await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
-    catch (error) { failed++; req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed"); }
+    try {
+      await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl);
+      status = "sent";
+      sent++;
+    } catch (error) {
+      failed++;
+      req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed");
+    }
     await db.update(certificatesTable).set({ emailStatus: status }).where(eq(certificatesTable.id, cert.id));
     await db.insert(emailLogsTable).values({ certificateId: cert.id, email: cert.recipientEmail, status });
   }
-  return res.status(202).json({ sent, failed });
+
+  const quotaAfter = await getOrgDailyQuotaStatus(orgId);
+  return res.status(202).json({
+    sent,
+    failed,
+    skippedAlreadySent,
+    skippedNoEmail,
+    skippedQuota,
+    quota: quotaAfter,
+  });
 });
 
-// ---- send pending certificate emails in batches of 100 ---------------------
+// ---- send pending (and failed) certificate emails in batches of 100 ----------
 
 router.post("/certificates/send-pending", async (req, res) => {
   const { userId } = getAuth(req);
@@ -311,14 +377,39 @@ router.post("/certificates/send-pending", async (req, res) => {
   const orgId = await getOrgId(userId);
   if (!orgId) return res.status(404).json({ error: "Organization not found" });
 
-  const batchSize = Math.min(100, Math.max(1, Number(req.body?.batchSize) || 100));
-  const pendingWhere = and(
+  const requestedBatch = Math.min(100, Math.max(1, Number(req.body?.batchSize) || 100));
+  const rawExclude = Array.isArray(req.body?.excludeIds) ? req.body.excludeIds : [];
+  const excludeIds = rawExclude
+    .map((x: unknown) => Number(x))
+    .filter((n: number) => Number.isInteger(n) && n > 0)
+    .slice(0, 5000);
+
+  let pendingWhere = and(
     eq(certificatesTable.orgId, orgId),
-    eq(certificatesTable.emailStatus, "pending"),
+    inArray(certificatesTable.emailStatus, ["pending", "failed"]),
     isNull(certificatesTable.revokedAt),
     sql`${certificatesTable.recipientEmail} <> ''`,
   );
+  if (excludeIds.length > 0) {
+    pendingWhere = and(pendingWhere, notInArray(certificatesTable.id, excludeIds));
+  }
 
+  const quotaBefore = await getOrgDailyQuotaStatus(orgId);
+  if (quotaBefore.remaining <= 0) {
+    const [rest] = await db.select({ count: sql<number>`count(*)::int` }).from(certificatesTable).where(pendingWhere);
+    return res.status(429).json({
+      error: `Daily email quota reached (${quotaBefore.used}/${quotaBefore.quota} sent today). Try again tomorrow or upgrade your plan.`,
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      remaining: rest?.count ?? 0,
+      attemptedIds: [],
+      quotaExceeded: true,
+      quota: quotaBefore,
+    });
+  }
+
+  const batchSize = Math.min(requestedBatch, quotaBefore.remaining);
   const certs = await db.query.certificatesTable.findMany({
     where: pendingWhere,
     limit: batchSize,
@@ -327,16 +418,44 @@ router.post("/certificates/send-pending", async (req, res) => {
 
   let sent = 0;
   let failed = 0;
+  const attemptedIds: number[] = [];
   for (const cert of certs) {
+    attemptedIds.push(cert.id);
     let status: "sent" | "failed" = "failed";
-    try { await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl); status = "sent"; sent++; }
-    catch (error) { failed++; req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed"); }
+    try {
+      await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl);
+      status = "sent";
+      sent++;
+    } catch (error) {
+      failed++;
+      req.log.warn({ err: error, certificateId: cert.certificateId }, "Certificate email failed");
+    }
     await db.update(certificatesTable).set({ emailStatus: status }).where(eq(certificatesTable.id, cert.id));
     await db.insert(emailLogsTable).values({ certificateId: cert.id, email: cert.recipientEmail, status });
   }
 
-  const [rest] = await db.select({ count: sql<number>`count(*)::int` }).from(certificatesTable).where(pendingWhere);
-  return res.json({ processed: certs.length, sent, failed, remaining: rest?.count ?? 0 });
+  const allExcluded = [...excludeIds, ...attemptedIds];
+  let remainingWhere = and(
+    eq(certificatesTable.orgId, orgId),
+    inArray(certificatesTable.emailStatus, ["pending", "failed"]),
+    isNull(certificatesTable.revokedAt),
+    sql`${certificatesTable.recipientEmail} <> ''`,
+  );
+  if (allExcluded.length > 0) {
+    remainingWhere = and(remainingWhere, notInArray(certificatesTable.id, allExcluded.slice(0, 5000)));
+  }
+
+  const [rest] = await db.select({ count: sql<number>`count(*)::int` }).from(certificatesTable).where(remainingWhere);
+  const quotaAfter = await getOrgDailyQuotaStatus(orgId);
+  return res.json({
+    processed: certs.length,
+    sent,
+    failed,
+    remaining: rest?.count ?? 0,
+    attemptedIds,
+    quotaExceeded: quotaAfter.remaining <= 0 && (rest?.count ?? 0) > 0,
+    quota: quotaAfter,
+  });
 });
 
 router.get("/certificates/:id", async (req, res) => {
@@ -358,9 +477,21 @@ router.post("/certificates/:id/send-email", async (req, res) => {
   const orgId = await getOrgId(userId);
   if (!orgId) return res.status(404).json({ error: "Organization not found" });
   const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid certificate ID" });
   const cert = await db.query.certificatesTable.findFirst({ where: and(eq(certificatesTable.id, id), eq(certificatesTable.orgId, orgId)) });
   if (!cert) return res.status(404).json({ error: "Not found" });
   if (cert.revokedAt) return res.status(409).json({ error: "Revoked certificates cannot be re-sent" });
+  if (!cert.recipientEmail.trim()) return res.status(400).json({ success: false, message: "Recipient has no email address" });
+
+  const quota = await getOrgDailyQuotaStatus(orgId);
+  if (quota.remaining <= 0) {
+    return res.status(429).json({
+      success: false,
+      message: `Daily email quota reached (${quota.used}/${quota.quota} sent today). Try again tomorrow or upgrade your plan.`,
+      quota,
+    });
+  }
+
   try {
     await sendEmail(orgId, cert.recipientEmail, cert.recipientName, cert.eventName, cert.verificationUrl);
     await db.update(certificatesTable).set({ emailStatus: "sent" }).where(eq(certificatesTable.id, id));
@@ -407,11 +538,13 @@ router.post("/certificates/generate", async (req, res) => {
   }
 
   let templateId: number | null = null;
+  let templateHtmlSnapshot = DEFAULT_TEMPLATE_HTML;
   if (body.templateId != null && body.templateId !== "") {
     templateId = Number(body.templateId);
     if (!Number.isInteger(templateId) || templateId <= 0) return res.status(400).json({ error: "Invalid templateId" });
     const template = await db.query.templatesTable.findFirst({ where: and(eq(templatesTable.id, templateId), eq(templatesTable.orgId, orgId)) });
     if (!template) return res.status(400).json({ error: "Template does not belong to this organization" });
+    templateHtmlSnapshot = template.templateHtml;
   }
 
   const defaultEvent = typeof body.eventName === "string" && body.eventName.trim() ? body.eventName.trim().slice(0, 200) : "Certificate";
@@ -431,7 +564,7 @@ router.post("/certificates/generate", async (req, res) => {
   const values = clean.map((row: { name: string; email: string; event: string; issueDate: string }) => {
     const certificateId = generateCertificateId(orgId);
     return {
-      certificateId, orgId, templateId,
+      certificateId, orgId, templateId, templateHtmlSnapshot,
       recipientName: row.name, recipientEmail: row.email,
       eventName: row.event, issueDate: row.issueDate,
       verificationUrl: generateVerificationUrl(certificateId), emailStatus: "pending" as const,
@@ -477,6 +610,9 @@ router.get("/certificates/:id/certificate", async (req, res) => {
   const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
   const html = await buildCertificateHtml(cert, org?.name ?? "");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", CERTIFICATE_HTML_CSP);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
   return res.send(html);
 });
 
@@ -494,7 +630,7 @@ router.get("/certificates/:id/certificate.pdf", async (req, res) => {
   if (cert.revokedAt) return res.status(410).json({ error: "Certificate revoked" });
   const org = await db.query.organizationsTable.findFirst({ where: eq(organizationsTable.id, orgId) });
   try {
-    const html = await buildCertificateHtml(cert, org?.name ?? "");
+    const html = await buildCertificateHtml(cert, org?.name ?? "", { inlineAssets: true });
     const pdf = await renderCertificatePdf(html);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${cert.certificateId}.pdf"`);

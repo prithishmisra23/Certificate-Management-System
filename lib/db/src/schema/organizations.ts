@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -8,6 +8,7 @@ export const organizationsTable = pgTable("organizations", {
   name: text("name").notNull(),
   email: text("email").notNull(),
   logoUrl: text("logo_url"),
+  dailyEmailQuota: integer("daily_email_quota").default(100).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

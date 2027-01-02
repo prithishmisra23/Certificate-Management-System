@@ -13,6 +13,7 @@ import { Sparkles, FileText, Printer, ExternalLink, CheckCircle2, Upload, ImageP
 import { Link } from "wouter";
 import Papa from "papaparse";
 import { DesignEditor } from "@/components/design-editor";
+import { apiUrl } from "@/lib/utils";
 
 interface Created {
   id: number;
@@ -67,23 +68,37 @@ function isValidDate(value: string) {
     new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
 }
 
-/** Shrink an uploaded design to a data URL small enough to live inside the template HTML. */
-function designToDataUrl(file: File, maxWidth = 1400): Promise<{ dataUrl: string; width: number; height: number }> {
+/** Measure and optionally resize an oversized design image before uploading it to storage. */
+function prepareDesignBlob(file: File, maxWidth = 2000): Promise<{ blob: Blob; contentType: string; width: number; height: number }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const scale = Math.min(1, maxWidth / img.width);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) { reject(new Error("Canvas not available")); return; }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const width = img.width;
       const height = img.height;
+      // Keep original file as-is if already within max dimensions and under 3 MB
+      if (width <= maxWidth && file.size <= 3 * 1024 * 1024) {
+        URL.revokeObjectURL(url);
+        resolve({ blob: file, contentType: file.type, width, height });
+        return;
+      }
+      const scale = Math.min(1, maxWidth / width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { URL.revokeObjectURL(url); reject(new Error("Canvas not available")); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.82), width, height });
+      const targetMime = file.type === "image/png" ? "image/png" : "image/jpeg";
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) { reject(new Error("Could not process image")); return; }
+          resolve({ blob, contentType: targetMime, width, height });
+        },
+        targetMime,
+        0.9,
+      );
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read that image")); };
     img.src = url;
@@ -107,7 +122,7 @@ export default function Generate() {
   const [sendEmails, setSendEmails] = useState(false);
   const [busy, setBusy] = useState(false);
   const [designBusy, setDesignBusy] = useState(false);
-  const [designDraft, setDesignDraft] = useState<{ dataUrl: string; width: number; height: number; name: string } | null>(null);
+  const [designDraft, setDesignDraft] = useState<{ imageUrl: string; previewUrl: string; width: number; height: number; name: string } | null>(null);
   const [created, setCreated] = useState<Created[]>([]);
   const [skipped, setSkipped] = useState(0);
   const [emailResult, setEmailResult] = useState<{ sent: number; failed: number } | null>(null);
@@ -165,25 +180,46 @@ export default function Generate() {
     }
     setDesignBusy(true);
     try {
-      const draft = await designToDataUrl(file);
-      setDesignDraft({ ...draft, name: (file.name.replace(/\.[^.]+$/, "") || "Uploaded design").slice(0, 120) });
+      const prepared = await prepareDesignBlob(file);
+      if (prepared.blob.size > 5 * 1024 * 1024) {
+        toast({ title: "Image is still larger than 5 MB after compression", variant: "destructive" });
+        return;
+      }
+      const uploadRes = await fetch(apiUrl("/api/storage/design-images"), {
+        method: "POST",
+        headers: { "Content-Type": prepared.contentType },
+        body: prepared.blob,
+      });
+      const uploaded = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok || !uploaded.url) {
+        toast({ title: uploaded?.error || "Could not upload design image", variant: "destructive" });
+        return;
+      }
+      setDesignDraft({
+        imageUrl: uploaded.url,
+        previewUrl: apiUrl(uploaded.url),
+        width: prepared.width,
+        height: prepared.height,
+        name: (file.name.replace(/\.[^.]+$/, "") || "Uploaded design").slice(0, 120),
+      });
     } catch (e) {
-      toast({ title: e instanceof Error ? e.message : "Could not read that design", variant: "destructive" });
+      toast({ title: e instanceof Error ? e.message : "Could not upload that design", variant: "destructive" });
     } finally {
       setDesignBusy(false);
     }
   }
 
-  async function saveDesign(payload: { name: string; templateHtml: string }) {
+  async function saveDesign(payload: { name: string; templateHtml: string; backgroundImageUrl: string }) {
     setDesignBusy(true);
     try {
-      const res = await fetch("/api/templates", {
+      const res = await fetch(apiUrl("/api/templates"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: payload.name.slice(0, 120),
           description: "Design uploaded from the Generate page",
           templateHtml: payload.templateHtml,
+          backgroundImageUrl: payload.backgroundImageUrl,
           primaryColor: "#1a2b4c",
           fontFamily: "Georgia, serif",
         }),
@@ -206,7 +242,7 @@ export default function Generate() {
     setBusy(true);
     setEmailResult(null);
     try {
-      const res = await fetch("/api/certificates/generate", {
+      const res = await fetch(apiUrl("/api/certificates/generate"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -233,12 +269,16 @@ export default function Generate() {
         let failed = 0;
         for (let offset = 0; offset < ids.length; offset += 500) {
           const batch = ids.slice(offset, offset + 500);
-          const mailRes = await fetch("/api/certificates/send-bulk", {
+          const mailRes = await fetch(apiUrl("/api/certificates/send-bulk"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ certificateIds: batch }),
           });
           const mailData = await mailRes.json().catch(() => ({}));
+          if (mailRes.status === 429) {
+            toast({ title: mailData?.error || "Daily email quota reached", variant: "destructive" });
+            break;
+          }
           if (mailRes.ok) { sent += mailData.sent || 0; failed += mailData.failed || 0; }
           else failed += batch.length;
         }
@@ -417,7 +457,8 @@ export default function Generate() {
 
       {designDraft && (
         <DesignEditor
-          dataUrl={designDraft.dataUrl}
+          imageUrl={designDraft.imageUrl}
+          previewUrl={designDraft.previewUrl}
           imageWidth={designDraft.width}
           imageHeight={designDraft.height}
           defaultName={designDraft.name}

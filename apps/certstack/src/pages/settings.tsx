@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { Building2, Mail, Image, CheckCircle2 } from "lucide-react";
 import { useSearch } from "wouter";
+import { apiUrl } from "@/lib/utils";
 
 const formSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -34,11 +35,11 @@ export default function Settings() {
   });
 
   const searchString = useSearch();
-  const [gmail, setGmail] = useState<{ connected: boolean; email: string | null; configured: boolean } | null>(null);
+  const [gmail, setGmail] = useState<{ enabled?: boolean; connected: boolean; email: string | null; configured: boolean } | null>(null);
   const [gmailBusy, setGmailBusy] = useState(false);
 
   function loadGmail() {
-    fetch("/api/oauth/gmail/status")
+    fetch(apiUrl("/api/oauth/gmail/status"))
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setGmail(d))
       .catch(() => setGmail(null));
@@ -49,12 +50,13 @@ export default function Settings() {
     const params = new URLSearchParams(searchString);
     if (params.get("gmail") === "connected") toast({ title: "Gmail connected", description: "Certificates will be sent from this account." });
     if (params.get("gmail") === "error") toast({ title: "Gmail connection failed", variant: "destructive" });
+    if (params.get("gmail") === "disabled") toast({ title: "Gmail OAuth is disabled on the server", variant: "destructive" });
   }, [searchString]);
 
   async function connectGmail() {
     setGmailBusy(true);
     try {
-      const res = await fetch("/api/oauth/gmail/start");
+      const res = await fetch(apiUrl("/api/oauth/gmail/start"));
       const data = await res.json();
       if (!res.ok || !data.url) {
         toast({ title: data?.error || "Gmail is not configured", variant: "destructive" });
@@ -71,7 +73,7 @@ export default function Settings() {
   async function disconnectGmail() {
     setGmailBusy(true);
     try {
-      await fetch("/api/oauth/gmail/disconnect", { method: "POST" });
+      await fetch(apiUrl("/api/oauth/gmail/disconnect"), { method: "POST" });
       toast({ title: "Gmail disconnected" });
       loadGmail();
     } finally {
@@ -242,11 +244,18 @@ export default function Settings() {
           ) : (
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-sm text-muted-foreground">
-                {gmail?.configured === false
+                {gmail?.enabled === false
+                  ? "Gmail OAuth is currently disabled on the server. Certificates are sent using the server SMTP settings."
+                  : gmail?.configured === false
                   ? "Gmail is not configured on the server yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REDIRECT_URI)."
                   : "No Gmail account connected."}
               </p>
-              <Button onClick={connectGmail} disabled={gmailBusy} className="bg-[#1a2b4c] text-white" data-testid="button-gmail-connect">
+              <Button
+                onClick={connectGmail}
+                disabled={gmailBusy || gmail?.enabled === false}
+                className="bg-[#1a2b4c] text-white"
+                data-testid="button-gmail-connect"
+              >
                 {gmailBusy ? "Opening…" : "Connect Gmail"}
               </Button>
             </div>

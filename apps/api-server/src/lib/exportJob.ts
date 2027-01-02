@@ -67,7 +67,7 @@ export async function runExportJob(jobId: number, orgId: number, filters: Export
     const format = filters.format === "png" ? "png" : "pdf";
     let done = 0;
     for (const cert of certs) {
-      const html = await buildCertificateHtml(cert, org?.name ?? "");
+      const html = await buildCertificateHtml(cert, org?.name ?? "", { inlineAssets: true });
       const file = format === "png" ? await renderCertificatePng(html) : await renderCertificatePdf(html);
       archive.append(file, { name: `${fileSlug(cert.recipientName)}-${cert.certificateId}.${format}` });
       done++;

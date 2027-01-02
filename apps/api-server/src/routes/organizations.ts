@@ -4,7 +4,12 @@ import { db, organizationsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 const router = Router();
-const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function defaultDailyEmailQuota(): number {
+  const parsed = Number.parseInt(process.env.DEFAULT_DAILY_EMAIL_QUOTA ?? "100", 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 100;
+}
 
 function validateProfile(body: Record<string, unknown>, partial = false) {
   const values: Record<string, unknown> = {};
@@ -54,6 +59,7 @@ router.post("/organizations/setup", async (req, res) => {
     clerkUserId: userId,
     name: parsed.values.name as string,
     email: parsed.values.email as string,
+    dailyEmailQuota: defaultDailyEmailQuota(),
   }).returning();
   return res.json(org);
 });

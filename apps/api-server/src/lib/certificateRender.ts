@@ -25,8 +25,27 @@ export const DEFAULT_TEMPLATE_HTML = `<div style="border: 8px solid #1e40af; pad
   <p style="font-size: 14px; color: #6b7280; margin-top: 40px;">Issued on {{date}} &bull; Certificate ID: {{certId}}</p>
 </div>`;
 
+export const CERTIFICATE_HTML_CSP =
+  "default-src 'none'; img-src 'self' data: https:; style-src 'unsafe-inline'; form-action 'none'; script-src 'unsafe-hashes' 'sha256-MguIPR6qNR8D3B+eAlK+bIRTZe8t3wkOY4B/56Me9FU='";
+
+/** Strip executable scripts, event handlers, embedded frames, and unsafe URIs from user templates. */
+export function sanitizeTemplateHtml(html: string): string {
+  return String(html || "")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<script\b[^>]*\/?>/gi, "")
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, "")
+    .replace(/<iframe\b[^>]*\/?>/gi, "")
+    .replace(/<object\b[^>]*>[\s\S]*?<\/object\s*>/gi, "")
+    .replace(/<embed\b[^>]*\/?>/gi, "")
+    .replace(/<base\b[^>]*\/?>/gi, "")
+    .replace(/<meta\b[^>]*http-equiv\b[^>]*>/gi, "")
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\b(href|src|action|formaction|xlink:href)\s*=\s*(['"])\s*(?:javascript|vbscript|data\s*:\s*text\/html):[\s\S]*?\2/gi, '$1=$2#$2');
+}
+
 /** Replace the {{placeholders}} in a template with escaped values. */
 export function fillTemplate(templateHtml: string, data: CertificateRenderData): string {
+  const safeTemplate = sanitizeTemplateHtml(templateHtml);
   const map: Record<string, string> = {
     name: escapeHtml(data.name),
     event: escapeHtml(data.event),
@@ -38,7 +57,7 @@ export function fillTemplate(templateHtml: string, data: CertificateRenderData):
       ? `<img src="${escapeHtml(data.qrDataUrl)}" alt="Verification QR code" style="width:110px;height:110px;display:inline-block;">`
       : "",
   };
-  return String(templateHtml || "").replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) =>
+  return safeTemplate.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) =>
     Object.prototype.hasOwnProperty.call(map, key) ? map[key] : match,
   );
 }

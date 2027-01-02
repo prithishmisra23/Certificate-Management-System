@@ -9,6 +9,7 @@ export const certificatesTable = pgTable("certificates", {
   certificateId: text("certificate_id").notNull().unique(),
   orgId: integer("org_id").notNull().references(() => organizationsTable.id, { onDelete: "cascade" }),
   templateId: integer("template_id").references(() => templatesTable.id, { onDelete: "set null" }),
+  templateHtmlSnapshot: text("template_html_snapshot"),
   recipientName: text("recipient_name").notNull(),
   recipientEmail: text("recipient_email").notNull(),
   eventName: text("event_name").notNull(),

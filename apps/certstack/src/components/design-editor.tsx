@@ -15,13 +15,14 @@ export interface DesignField {
 }
 
 export interface DesignEditorProps {
-  dataUrl: string;
+  imageUrl: string;
+  previewUrl?: string;
   imageWidth: number;
   imageHeight: number;
   defaultName: string;
   saving?: boolean;
   onCancel: () => void;
-  onSave: (payload: { name: string; templateHtml: string }) => void;
+  onSave: (payload: { name: string; templateHtml: string; backgroundImageUrl: string }) => void;
 }
 
 const DESIGN_WIDTH = 1000;
@@ -46,9 +47,9 @@ function escapeAttr(v: string): string {
   return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** Build the template HTML: the uploaded image plus the fields where they were dropped. */
+/** Build the template HTML: the uploaded image URL plus the fields where they were dropped. */
 export function buildTemplateHtml(
-  dataUrl: string,
+  imageUrl: string,
   imageWidth: number,
   imageHeight: number,
   fields: DesignField[],
@@ -60,10 +61,10 @@ export function buildTemplateHtml(
         `  <div style="position:absolute;left:${f.x}%;top:${f.y}%;transform:translate(-50%,-50%);font-size:${f.size}px;font-weight:${f.weight};color:${f.color};white-space:nowrap;text-align:center;">{{${f.key}}}</div>`,
     )
     .join("\n");
-  return `<div style="position:relative;width:${DESIGN_WIDTH}px;height:${height}px;background:#fff;overflow:hidden;font-family:Georgia,serif;">\n  <img src="${escapeAttr(dataUrl)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">\n${boxes}\n</div>`;
+  return `<div style="position:relative;width:${DESIGN_WIDTH}px;height:${height}px;background:#fff;overflow:hidden;font-family:Georgia,serif;">\n  <img src="${escapeAttr(imageUrl)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">\n${boxes}\n</div>`;
 }
 
-export function DesignEditor({ dataUrl, imageWidth, imageHeight, defaultName, saving, onCancel, onSave }: DesignEditorProps) {
+export function DesignEditor({ imageUrl, previewUrl, imageWidth, imageHeight, defaultName, saving, onCancel, onSave }: DesignEditorProps) {
   const [fields, setFields] = useState<DesignField[]>(() => DEFAULT_FIELDS.map((f) => ({ ...f })));
   const [name, setName] = useState(defaultName);
   const [scale, setScale] = useState(1);
@@ -109,7 +110,11 @@ export function DesignEditor({ dataUrl, imageWidth, imageHeight, defaultName, sa
   }
 
   function save() {
-    onSave({ name: name.trim() || "Uploaded design", templateHtml: buildTemplateHtml(dataUrl, imageWidth, imageHeight, fields) });
+    onSave({
+      name: name.trim() || "Uploaded design",
+      templateHtml: buildTemplateHtml(imageUrl, imageWidth, imageHeight, fields),
+      backgroundImageUrl: imageUrl,
+    });
   }
 
   return (
@@ -135,7 +140,7 @@ export function DesignEditor({ dataUrl, imageWidth, imageHeight, defaultName, sa
             style={{ aspectRatio: `${imageWidth} / ${imageHeight}` }}
             data-testid="design-editor-area"
           >
-            <img src={dataUrl} alt="Certificate design" className="absolute inset-0 w-full h-full object-cover pointer-events-none" draggable={false} />
+            <img src={previewUrl || imageUrl} alt="Certificate design" className="absolute inset-0 w-full h-full object-cover pointer-events-none" draggable={false} />
             {fields.map((f) => (
               <div
                 key={f.key}

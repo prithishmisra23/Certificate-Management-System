@@ -4,3 +4,11 @@ import { twMerge } from "tailwind-merge"
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+
+export function apiUrl(path: string): string {
+  if (!API_BASE || !path.startsWith("/")) return path;
+  return `${API_BASE}${path}`;
+}
+

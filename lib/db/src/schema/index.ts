@@ -5,3 +5,4 @@ export * from "./emailLogs";
 export * from "./exportJobs";
 export * from "./savedCertificates";
 export * from "./emailAccounts";
+export * from "./storedAssets";
